@@ -68,6 +68,10 @@
 # nvidia-cuda-toolkit:0/13.3.1= slot dep, so keep the python halves at 13.3 too.
 >dev-python/cuda-bindings-13.4.4
 >dev-python/cuda-python-13.4.4
+# 2026-11-29: cuda-core 1.3.x needs cuda-bindings >=13.5.0 (CUDA toolkit 13.5), and cuda-python
+# 13.4.4 and 13.5.0 both require <cuda-core-1.3, so it is unreachable until the CUDA wave moves.
+# Without the pin every 'pkgs' run proposes 1.3.1 and prints a "skipped ... masked" notice.
+>=dev-python/cuda-core-1.3
 # cuda-tile-bin-1.6.0: python_install runs `installer` once per PYTHON_COMPAT impl
 # and the wheel ships a console script (usr/bin/cutile-cache) — the second impl
 # dies with FileExistsError. Ebuild bug; 1.5.0 installs and satisfies the
