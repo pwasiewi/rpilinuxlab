@@ -172,6 +172,9 @@
 # Env overrides:
 #   XSTAGE_DIR        catalyst data dir       (default /mnt/db5/genstage;
 #                     also settable in /etc/xp.conf — explicit env wins)
+#   XP_ROOTFS_SUBVOL  auto|yes|no: unpack a rootfs as a btrfs subvolume
+#                     (default auto = when the build tree is on btrfs; also in
+#                     /etc/xp.conf)
 #   XSTAGE_JOBS       catalyst/emerge jobs    (default nproc)
 #   XSTAGE_MIRROR     gentoo mirror           (default https://distfiles.gentoo.org)
 #   XSTAGE_FLAVOR     stage flavour           (default openrc)
@@ -573,6 +576,42 @@ no_mounts_under() {
     m=$(findmnt -rn -o TARGET | awk -v d="${d}/" 'index($0, d) == 1 || $0 == substr(d, 1, length(d) - 1)')
     [[ -z ${m} ]] || die "mounts still active under ${d} — umount them first (findmnt -R ${d}):
 ${m}"
+}
+# A rootfs tree as a btrfs subvolume: snapshot before a risky run, instant
+# delete instead of rm -rf over millions of files. XP_ROOTFS_SUBVOL (env or
+# /etc/xp.conf): auto = when the build tree is on btrfs (default), yes = demand
+# it, no = always a plain directory. An existing tree is never converted here.
+rootfs_is_subvol() {
+    [[ -d $1 && $(stat -f -c %T "$1") == btrfs && $(stat -c %i "$1") == 256 ]]
+}
+rootfs_create() {
+    local d="${1%/}" parent mode="${XP_ROOTFS_SUBVOL:-auto}"
+    parent=$(dirname "${d}")
+    case ${mode} in auto|yes|no) ;; *) die "XP_ROOTFS_SUBVOL='${mode}' — use auto, yes or no" ;; esac
+    mkdir -p "${parent}"
+    if [[ -d ${d} ]]; then
+        [[ -n $(ls -A "${d}" 2>/dev/null) ]] && return 0
+        rootfs_is_subvol "${d}" && return 0
+        rmdir "${d}" || die "cannot replace the empty directory ${d}"
+    fi
+    if [[ ${mode} != no && $(stat -f -c %T "${parent}") == btrfs ]] && command -v btrfs >/dev/null; then
+        btrfs subvolume create "${d}" >/dev/null || die "btrfs subvolume create ${d} failed"
+        info "rootfs is a btrfs subvolume: ${d}"
+    elif [[ ${mode} == yes ]]; then
+        die "XP_ROOTFS_SUBVOL=yes, but ${parent} is not on btrfs (or the btrfs tool is missing)"
+    else
+        mkdir -p "${d}"
+    fi
+}
+rootfs_remove() {
+    local d="${1%/}"
+    no_mounts_under "${d}"
+    if rootfs_is_subvol "${d}"; then
+        btrfs subvolume delete "${d}" >/dev/null ||
+            die "btrfs subvolume delete ${d} failed (a nested subvolume or snapshot inside?)"
+    else
+        command rm -rf "${d}"
+    fi
 }
 help()    { sed -n '2,/^set /p' "$0" | grep '^#' | sed 's/^# \?//'; }
 
@@ -1391,10 +1430,9 @@ cmd_live_unpack() {
     fi
     if [[ -d ${LIVE_ROOT} && -n $(ls -A "${LIVE_ROOT}" 2>/dev/null) ]]; then
         confirm "Remove existing ${LIVE_ROOT} and re-unpack?"
-        no_mounts_under "${LIVE_ROOT}"
-        command rm -rf "${LIVE_ROOT}"
+        rootfs_remove "${LIVE_ROOT}"
     fi
-    mkdir -p "${LIVE_ROOT}"
+    rootfs_create "${LIVE_ROOT}"
     info "Unpacking $(basename "${tarball}") (handbook flags: xattrs, numeric owners)"
     tar xpf "${tarball}" -C "${LIVE_ROOT}" --xattrs-include='*.*' --numeric-owner
     [[ -x ${LIVE_ROOT}/bin/bash ]] || die "No /bin/bash after unpack — broken tarball?"
@@ -3689,9 +3727,9 @@ cmd_tiny_build() {
     need_root; need_cross
     if [[ -d ${TINY_ROOT} && -n $(ls -A "${TINY_ROOT}" 2>/dev/null) ]]; then
         confirm "Regenerate from scratch (rm -rf ${TINY_ROOT})?"
-        command rm -rf "${TINY_ROOT}"
+        rootfs_remove "${TINY_ROOT}"
     fi
-    mkdir -p "${TINY_ROOT}"
+    rootfs_create "${TINY_ROOT}"
 
     # portage ignores env USE for USE-dependency constraints (busybox[static]
     # needs libxcrypt[static-libs] in the sysroot) — the flags must live in
@@ -4564,9 +4602,9 @@ cmd_arm64_unpack() {
     fi
     if [[ -d ${TINY_ROOT} ]]; then
         confirm "Remove existing ${TINY_ROOT} and re-unpack?"
-        command rm -rf "${TINY_ROOT}"
+        rootfs_remove "${TINY_ROOT}"
     fi
-    mkdir -p "${TINY_ROOT}"
+    rootfs_create "${TINY_ROOT}"
     info "Unpacking $(basename "${tarball}") (handbook flags: xattrs, numeric owners)"
     tar xpf "${tarball}" -C "${TINY_ROOT}" --xattrs-include='*.*' --numeric-owner
     [[ -x ${TINY_ROOT}${TINY_INIT} ]] ||
