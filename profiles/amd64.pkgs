@@ -367,7 +367,7 @@ sys-apps/xdg-desktop-portal
 # @tier term
 # Terminal emulators.
 x11-terms/kitty
-x11-terms/alacritty
+gui-terms/alacritty
 x11-terms/xterm
 
 
