@@ -25,20 +25,25 @@
 # visible so --update @installed keeps it. To take a newer ::stuff bump:
 # sync, fetch the same day on the host, install, then move every line below
 # to the new version in the same commit (host copy: /etc/portage/package.mask/texlive-stuff).
->app-text/texlive-core-2026-r6::stuff
+# 2026-12-04: re-pinned. ::stuff revbumped six ebuilds of the 10-06 snapshot on 12-03
+# (core r6->r7, bibtexextra r1->r2, binextra r1->r2, fontutils r2->r3, latexextra ->r1,
+# plaingeneric r2->r3); the old revisions vanished, the new ones were masked, and the
+# host world update fell back to ::gentoo core + ::pwr modules and hit the same
+# xdvipsk-cid.pro collision. A revbump inside a pinned snapshot needs the same re-pin.
+>app-text/texlive-core-2026-r7::stuff
 >dev-texlive/texlive-basic-2026_p72890-r3::stuff
->dev-texlive/texlive-bibtexextra-2026_p79975-r1::stuff
->dev-texlive/texlive-binextra-2026_p80064-r1::stuff
+>dev-texlive/texlive-bibtexextra-2026_p79975-r2::stuff
+>dev-texlive/texlive-binextra-2026_p80064-r2::stuff
 >dev-texlive/texlive-fontsextra-2026_p80219::stuff
 >dev-texlive/texlive-fontsrecommended-2026_p54074-r1::stuff
->dev-texlive/texlive-fontutils-2026_p61207-r2::stuff
+>dev-texlive/texlive-fontutils-2026_p61207-r3::stuff
 >dev-texlive/texlive-formatsextra-2026_p72250-r4::stuff
 >dev-texlive/texlive-latex-2026_p80015::stuff
->dev-texlive/texlive-latexextra-2026_p80217::stuff
+>dev-texlive/texlive-latexextra-2026_p80217-r1::stuff
 >dev-texlive/texlive-latexrecommended-2026_p78568-r4::stuff
 >dev-texlive/texlive-luatex-2026_p79926-r1::stuff
 >dev-texlive/texlive-pictures-2026_p80119::stuff
->dev-texlive/texlive-plaingeneric-2026_p79318-r2::stuff
+>dev-texlive/texlive-plaingeneric-2026_p79318-r3::stuff
 >dev-texlive/texlive-xetex-2026_p78834-r5::stuff
 
 # 2026-11-07, ryzenhard (and every image whose TeX stack is the ::pwr copy:
