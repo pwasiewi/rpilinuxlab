@@ -488,6 +488,7 @@ dev-python/dbt-adapters
 dev-python/dbt-common
 dev-python/dbt-protos
 dev-python/dbt-semantic-interfaces
+dev-python/dbt-snowflake
 dev-python/dbus-python
 dev-python/decorator
 dev-python/deepdiff
@@ -1828,4 +1829,5 @@ sci-biology/refined-ibd
 sci-biology/relate
 dev-python/scikit-allel
 dev-python/ancibd
+dev-python/snowflake-connector-python
 sci-biology/bwa
