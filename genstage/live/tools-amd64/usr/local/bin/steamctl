@@ -1813,9 +1813,9 @@ cmd_heroic() {
         log)
             local pat="*"
             [[ $# -ge 1 ]] && { pat="$(heroic_py resolve "$1" | cut -f1)" || exit 1; }
-            local err; err=$(ls -t "${HEROIC_LOGS}"/${pat}-*.stderr 2>/dev/null | head -1)
+            local err; err=$(ls -t "${HEROIC_LOGS}"/${pat}-*.stderr 2>/dev/null | sed -n 1p)
             [[ -n ${err} ]] || die "No run logs under ${HEROIC_LOGS}"
-            local plog; plog=$(ls -t "${HEROIC_LOGS}"/steam-*.log 2>/dev/null | head -1)
+            local plog; plog=$(ls -t "${HEROIC_LOGS}"/steam-*.log 2>/dev/null | sed -n 1p)
             echo "== ${err} ($(wc -l < "${err}") lines) — errors, crashes, DLSS/NVAPI:"
             grep -a -i -E 'err:|unhandled|exception|crash|dlss|nvapi|nvngx|wayland|vkd3d.*(error|fail)|failed' "${err}" \
                 | grep -v -E 'fixme:' | tail -n 40 | cut -c1-200
@@ -2232,7 +2232,7 @@ PYM
 gh_release_asset() {
     local repo="$1" pat="$2" tag html
     if [[ ${repo} == *@* ]]; then tag="${repo#*@}"; repo="${repo%@*}"
-    else tag=$(curl -fsI "https://github.com/${repo}/releases/latest" | tr -d '\r' | sed -n 's#^[Ll]ocation: .*/releases/tag/##p' | head -1); fi
+    else tag=$(curl -fsI "https://github.com/${repo}/releases/latest" | tr -d '\r' | sed -n 's#^[Ll]ocation: .*/releases/tag/##p' | sed -n 1p); fi
     [[ -n ${tag} ]] || return 1
     html=$(curl -fsSL "https://github.com/${repo}/releases/expanded_assets/${tag}") || return 1
     local path; path=$({ grep -oiE "/${repo}/releases/download/[^\"]+" <<< "${html}" || true; } | { grep -E "${pat}" || true; } | head -1)
@@ -2284,7 +2284,7 @@ mod_download() {
     local mid="$1" fid="$2"; shift 2
     local key; key=$(nexus_key) || true
     [[ -n ${key} ]] || die "No Nexus API key. Get one at https://www.nexusmods.com/users/myaccount?tab=api then: steamctl mod key <KEY>. Or download in the browser and: steamctl mod ${MOD_GAME} add <file>"
-    local cached; cached=$(ls "${MOD_DL}/${MOD_DOMAIN}-${mid}-${fid}".* 2>/dev/null | head -1)
+    local cached; cached=$(ls "${MOD_DL}/${MOD_DOMAIN}-${mid}-${fid}".* 2>/dev/null | sed -n 1p)
     [[ -n ${cached} ]] && { echo "${cached}"; return 0; }
     local url; url=$(mod_py dlurl "${MOD_DOMAIN}" "${mid}" "${fid}" "${key}" "$@")
     local rc=$?
@@ -2301,7 +2301,7 @@ mod_download() {
 
 vram_watch() {  # vram_watch start <file> | stop
     case $1 in
-        start) ( local mx=0 v; while :; do v=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -1); [[ ${v:-0} -gt ${mx} ]] && mx=${v}; echo "${mx}" > "$2"; sleep 1; done ) & VRAM_PID=$! ;;
+        start) ( local mx=0 v; while :; do v=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | sed -n 1p); [[ ${v:-0} -gt ${mx} ]] && mx=${v}; echo "${mx}" > "$2"; sleep 1; done ) & VRAM_PID=$! ;;
         stop)  [[ -n ${VRAM_PID:-} ]] && kill "${VRAM_PID}" 2>/dev/null; wait "${VRAM_PID}" 2>/dev/null; return 0 ;;
     esac
 }

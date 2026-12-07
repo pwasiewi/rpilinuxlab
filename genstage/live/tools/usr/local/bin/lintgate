@@ -1,0 +1,196 @@
+#!/bin/bash
+# lintgate: one verdict per script from the checker pack chosen on 2026-12-07
+# (info/audit-script-checkers-20261207.md).
+#   bash:   bash -n, shellcheck, bashpat
+#   python: compile, ruff (error rules decide, the wide set informs), mypy and vulture on request
+set -uo pipefail
+export LC_ALL=C PYTHONDONTWRITEBYTECODE=1
+
+RUFF_FAIL="E9,F63,F7,F82"
+RUFF_WIDE="E,W,F,B,S,PL,UP,SIM,C90,A,BLE,RUF,PTH,DTZ,ARG,PERF,TRY,RET"
+
+help() {
+    cat <<'EOF'
+lintgate - one verdict per script (bash and Python)
+
+Usage: lintgate [options] FILE...
+       lintgate [options] --staged          files staged in the git repo of the current directory
+       lintgate install-hook [REPO_DIR]     add a warning-only pre-commit hook (default: this repo)
+
+  -v, --verbose   print the findings behind every WARN and FAIL
+  -t, --types     Python: also run mypy (slow without its cache)
+  -d, --dead      Python: also run vulture (unused code, confidence 80)
+  -s, --strict    exit 1 on WARN too
+  -h, --help      this text
+
+Verdicts:
+  FAIL  does not parse, a shellcheck error, or a ruff error rule (undefined name, syntax)
+  WARN  shellcheck warnings, bashpat warnings, ruff wide-set findings, mypy errors
+  OK    nothing at those levels
+  SKIP  not a bash or Python script
+
+Exit: 0 no FAIL, 1 a FAIL (or a WARN with -s), 2 usage or a missing tool.
+Files without a shebang count as bash when they end in .sh (sourced libraries: bashpat -s)
+and as Python when they end in .py.
+EOF
+}
+
+die() { echo "lintgate: $*" >&2; exit 2; }
+
+kind_of() {
+    local f=$1 first=""
+    [[ -f $f ]] || { echo missing; return 0; }
+    IFS= read -r first < "$f" 2>/dev/null || true
+    case $first in
+        '#!'*python*) echo python ;;
+        '#!'*bash*|'#!'*/sh|'#!'*/sh\ *|'#!'*'env sh'*) echo bash ;;
+        '#!'*) echo other ;;
+        *) case $f in *.sh) echo bashlib ;; *.py) echo python ;; *) echo other ;; esac ;;
+    esac
+}
+
+install_hook() {
+    local repo=${1:-.} top hook self
+    top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || die "$repo is not a git work tree"
+    hook=$(git -C "$top" rev-parse --git-path hooks/pre-commit)
+    [[ $hook == /* ]] || hook="$top/$hook"
+    self=$(readlink -f "$0")
+    if [[ -e $hook ]] && grep -F "lintgate" "$hook" >/dev/null; then
+        echo "lintgate: $hook already calls lintgate"
+        return 0
+    fi
+    if [[ -e $hook ]]; then
+        # an existing hook may end in 'exec ...': lintgate has to run before that line
+        die "$hook exists - add this line to it by hand, before any exec: \"$self\" --staged --hook || true"
+    fi
+    printf '%s\n' '#!/bin/sh' \
+        '# warning-only script gate - see ~/Claude/bin/lintgate (never blocks a commit)' \
+        "\"$self\" --staged --hook || true" > "$hook" || die "cannot write $hook"
+    chmod 755 "$hook"
+    echo "lintgate: wrote $hook (warning only)"
+}
+
+VERBOSE=0 TYPES=0 DEAD=0 STRICT=0 STAGED=0 HOOK=0
+FILES=()
+[[ $# -gt 0 ]] || { help; exit 2; }
+while (( $# )); do
+    case $1 in
+        -h|--help) help; exit 0 ;;
+        install-hook) shift; install_hook "${1:-.}"; exit $? ;;
+        -v|--verbose) VERBOSE=1 ;;
+        -t|--types) TYPES=1 ;;
+        -d|--dead) DEAD=1 ;;
+        -s|--strict) STRICT=1 ;;
+        --staged) STAGED=1 ;;
+        --hook) HOOK=1 ;;
+        --) shift; FILES+=("$@"); break ;;
+        -*) die "unknown option $1 (see --help)" ;;
+        *) FILES+=("$1") ;;
+    esac
+    shift
+done
+
+for tool in shellcheck ruff python3; do
+    command -v "$tool" >/dev/null || die "$tool not found"
+done
+BASHPAT=$(dirname "$(readlink -f "$0")")/bashpat
+[[ -x $BASHPAT ]] || BASHPAT=$(command -v bashpat) || die "bashpat not found"
+
+if (( STAGED )); then
+    top=$(git rev-parse --show-toplevel 2>/dev/null) || die "--staged needs a git work tree"
+    while IFS= read -r -d '' f; do
+        FILES+=("$top/$f")
+    done < <(git -C "$top" diff --cached --name-only --diff-filter=ACM -z)
+    if (( ${#FILES[@]} == 0 )); then exit 0; fi
+fi
+(( ${#FILES[@]} )) || die "no files given"
+
+n_ok=0 n_warn=0 n_fail=0 n_skip=0
+TMP=$(mktemp) || die "mktemp failed"
+trap 'command rm -f "$TMP"' EXIT
+
+report() {   # VERDICT FILE SUMMARY
+    local verdict=$1 f=$2 why=$3
+    if (( HOOK )) && [[ $verdict == OK || $verdict == SKIP ]]; then return 0; fi
+    printf '%-4s %s%s\n' "$verdict" "$f" "${why:+  ($why)}"
+    if (( VERBOSE )) && [[ $verdict == WARN || $verdict == FAIL ]]; then sed 's/^/     /' "$TMP"; fi
+}
+
+check_bash() {   # FILE LIB(0|1)
+    local f=$1 lib=$2 why="" verdict=OK n sc_shell=()
+    : > "$TMP"
+    (( lib )) && sc_shell=(-s bash)
+    if ! bash -n "$f" 2>> "$TMP"; then
+        report FAIL "$f" "bash -n"; n_fail=$((n_fail + 1)); return 0
+    fi
+    if ! shellcheck "${sc_shell[@]}" -S error -f gcc "$f" >> "$TMP" 2>&1; then
+        verdict=FAIL; why="shellcheck error"
+    fi
+    n=$(shellcheck "${sc_shell[@]}" -S warning -f gcc "$f" 2>/dev/null | grep -c ' warning: ') || true   # pipefail: the checker exits 1 when it has findings; grep -c printed the count
+    if (( n )); then
+        shellcheck "${sc_shell[@]}" -S warning -f gcc "$f" 2>/dev/null | grep ' warning: ' >> "$TMP"
+        [[ $verdict == OK ]] && verdict=WARN
+        why="${why:+$why, }shellcheck $n"
+    fi
+    local bp=()
+    (( lib )) && bp=(-s)
+    n=$("$BASHPAT" -q "${bp[@]}" "$f" 2>/dev/null | tee -a "$TMP" | grep -c ' \[W\] ') || true   # pipefail: the checker exits 1 when it has findings; grep -c printed the count
+    if (( n )); then
+        [[ $verdict == OK ]] && verdict=WARN
+        why="${why:+$why, }bashpat $n"
+    fi
+    case $verdict in OK) n_ok=$((n_ok + 1)) ;; WARN) n_warn=$((n_warn + 1)) ;; FAIL) n_fail=$((n_fail + 1)) ;; esac
+    report "$verdict" "$f" "$why"
+}
+
+check_python() {
+    local f=$1 why="" verdict=OK n
+    : > "$TMP"
+    if ! python3 -W ignore -c 'import sys; compile(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1], "exec")' "$f" 2>> "$TMP"; then
+        report FAIL "$f" "does not compile"; n_fail=$((n_fail + 1)); return 0
+    fi
+    if ! ruff check --no-cache --select "$RUFF_FAIL" --output-format concise "$f" > "$TMP.r" 2>&1; then
+        grep -E '^[^ ]+:[0-9]+:[0-9]+: ' "$TMP.r" >> "$TMP"
+        verdict=FAIL; why="ruff error rules"
+    fi
+    n=$(ruff check --no-cache --select "$RUFF_WIDE" --line-length 120 --output-format concise "$f" 2>/dev/null |
+        grep -Ec '^[^ ]+:[0-9]+:[0-9]+: ') || true   # pipefail: the checker exits 1 when it has findings; grep -c printed the count
+    if (( n )); then
+        (( VERBOSE )) && ruff check --no-cache --select "$RUFF_WIDE" --line-length 120 --output-format concise "$f" 2>/dev/null |
+            grep -E '^[^ ]+:[0-9]+:[0-9]+: ' >> "$TMP"
+        [[ $verdict == OK ]] && verdict=WARN
+        why="${why:+$why, }ruff $n"
+    fi
+    if (( TYPES )); then
+        command -v mypy >/dev/null || die "mypy not found"
+        n=$(mypy --ignore-missing-imports --check-untyped-defs --no-error-summary --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/lintgate-mypy" "$f" 2>/dev/null |
+            tee -a "$TMP" | grep -c ': error: ') || true   # pipefail: the checker exits 1 when it has findings; grep -c printed the count
+        if (( n )); then [[ $verdict == OK ]] && verdict=WARN; why="${why:+$why, }mypy $n"; fi
+    fi
+    if (( DEAD )); then
+        command -v vulture >/dev/null || die "vulture not found"
+        n=$(vulture --min-confidence 80 "$f" 2>/dev/null | tee -a "$TMP" | grep -c .) || true   # pipefail: the checker exits 1 when it has findings; grep -c printed the count
+        if (( n )); then [[ $verdict == OK ]] && verdict=WARN; why="${why:+$why, }vulture $n"; fi
+    fi
+    command rm -f "$TMP.r"
+    case $verdict in OK) n_ok=$((n_ok + 1)) ;; WARN) n_warn=$((n_warn + 1)) ;; FAIL) n_fail=$((n_fail + 1)) ;; esac
+    report "$verdict" "$f" "$why"
+}
+
+for f in "${FILES[@]}"; do
+    case $(kind_of "$f") in
+        bash) check_bash "$f" 0 ;;
+        bashlib) check_bash "$f" 1 ;;
+        python) check_python "$f" ;;
+        missing) echo "lintgate: no such file: $f" >&2; n_fail=$((n_fail + 1)) ;;
+        *) n_skip=$((n_skip + 1)); (( STAGED )) || report SKIP "$f" "" ;;
+    esac
+done
+
+echo "lintgate: $n_ok ok, $n_warn warn, $n_fail fail, $n_skip skipped" >&2
+if (( HOOK )); then
+    (( n_warn + n_fail )) && echo "lintgate: warning only - the commit goes on (details: lintgate -v FILE)" >&2
+    exit 0
+fi
+if (( n_fail )) || { (( STRICT )) && (( n_warn )); }; then exit 1; fi
+exit 0

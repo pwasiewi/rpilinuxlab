@@ -305,7 +305,10 @@ def find(sc: Script, strict: bool) -> list[tuple[int, str]]:
                         break
                     seen.append(name)
 
-        if re.search(r"\bpkill\s+(?:-\w+\s+)*-\w*f\b", c) or re.search(r"\b(?:while|until)\s+!?\s*pgrep\s+(?:-\w+\s+)*-\w*f\b", c):
+        pk = re.search(r"\bpkill\s+((?:-\w+\s+)*-\w*f\b)", c)
+        if pk and re.search(r"-\w*A|--ignore-ancestors", pk.group(1) + c[pk.end():pk.end() + 30]):
+            add(ln.no, "HP16")                    # own shell and its parents are excluded: a note
+        elif pk or re.search(r"\b(?:while|until)\s+!?\s*pgrep\s+(?:-\w+\s+)*-\w*f\b", c):
             add(ln.no, "HP15")
         elif re.search(r"\bpgrep\s+(?:-\w+\s+)*-\w*f\b", c):
             add(ln.no, "HP16")
@@ -423,6 +426,8 @@ CASES: list[tuple[str, bool, str]] = [
     ("HP15", True, 'pkill -f "my server"'),
     ("HP15", True, "while pgrep -f q-other.sh; do sleep 5; done"),
     ("HP15", False, "pkill -x llama-server"),
+    ("HP15", False, 'pkill -A -f "[.]aistack/sync-run[.]sh"'),
+    ("HP16", True, 'pkill -A -f "[.]aistack/sync-run[.]sh"'),
     ("HP16", True, 'pgrep -f "my server"'),
     ("HP17", True, "sed -i 's/a/b/' f || die failed"),
     ("HP18", True, 'umount "$t" 2>/dev/null || true'),

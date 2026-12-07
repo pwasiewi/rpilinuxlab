@@ -707,7 +707,7 @@ cmd_seed() {
     info "Resolving latest stage3 (${SUBARCH}, ${SEED_FLAVOR}) from ${AUTOBUILDS}"
     local relpath
     relpath=$(curl -fsSL "${AUTOBUILDS}/${latest_txt}" \
-        | awk '/^[0-9]{8}T[0-9]{6}Z\// {print $1; exit}')
+        | awk '/^[0-9]{8}T[0-9]{6}Z\// && !f {print $1; f = 1}')
     [[ -n ${relpath} ]] || die "Could not parse ${latest_txt}"
     local tarball; tarball=$(basename "${relpath}")
 
@@ -945,7 +945,7 @@ run_summary() {  # <run> — running instances + "(N of M) pkg" from emerge.log
     fi
     if [[ -r ${elog} ]]; then
         local cur
-        cur=$(grep -F '>>> emerge (' "${elog}" | tail -1 |
+        cur=$({ grep -F '>>> emerge (' "${elog}" || true; } | tail -1 |
               sed 's/^[0-9]*: *>>> emerge //; s| to /.*||')
         if [[ -n ${cur} ]]; then info "${run}: last started ${cur}"; fi
     fi
@@ -3403,7 +3403,7 @@ ${still}"
     local mnt
     mnt=$(mktemp -d /tmp/xstage-usb-XXXXXX)
     trap 'umount "${mnt}" 2>/dev/null || true; rmdir "${mnt}" 2>/dev/null || true' EXIT
-    mount "${p1}" "${mnt}" || die "mount ${p1} failed"
+    mount -t vfat "${p1}" "${mnt}" || die "mount ${p1} failed"
     [[ -f ${mnt}/boot/grub/grub.cfg ]] ||
         die "No GRUB on ${p1} — rerun with --wipe"
     info "ESP ${p1}: kernel -> /gentoo, initrd.uuid.cpio.gz"
@@ -3440,7 +3440,7 @@ ${still}"
         info "ESP ${p1}: stub kernel -> /EFI/Gentoo/gentoo-stub.efi"
     fi
     umount "${mnt}"
-    mount "${p2}" "${mnt}" || die "mount ${p2} failed"
+    mount -t ext4 "${p2}" "${mnt}" || die "mount ${p2} failed"
     info "LIVE ${p2}: livecd.squashfs ($(du -h "${LIVE_ISO_DIR}/livecd.squashfs" | cut -f1))"
     command cp -f "${LIVE_ISO_DIR}/livecd.squashfs" "${mnt}/livecd.squashfs"
     sync
@@ -3510,7 +3510,7 @@ cmd_live_binhost() {
     local ip march name
     ip=$(ip -4 route get 1.1.1.1 2>/dev/null | grep -oP 'src \K\S+') || true
     [[ -n ${ip} ]] || die "Cannot work out this host's LAN address (no default route?)"
-    march=$(grep -oP -- '-march=\K\S+' <<< "${LIVE_CFLAGS}" | tail -n 1)
+    march=$({ grep -oP -- '-march=\K\S+' <<< "${LIVE_CFLAGS}" || true; } | tail -n 1)
     name="xp-$(basename "${dir}")"
     info "Serving ${dir} (-march=${march:-unset}, $(du -sh "${dir}" 2>/dev/null | cut -f1)) on http://${ip}:${port}/"
     echo

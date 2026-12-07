@@ -227,9 +227,9 @@ resolve_slot() {
     vm_info "$vm"
     if [[ $ref == *:* && $ref != /* ]]; then
         local c=${ref%%:*} p=${ref#*:}
-        line=$(vm_media | awk -F'|' -v c="$c" -v p="$p" 'tolower($1)==tolower(c) && $2==p{print; exit}')
+        line=$(vm_media | awk -F'|' -v c="$c" -v p="$p" 'tolower($1)==tolower(c) && $2==p && !f{print; f = 1}')
     else
-        line=$(vm_media | awk -F'|' -v f="$ref" '$4==f || $4 ~ ("/" f "$"){print; exit}')
+        line=$(vm_media | awk -F'|' -v f="$ref" '($4==f || $4 ~ ("/" f "$")) && !f1{print; f1 = 1}')
         if [[ -z $line ]]; then local c p d f b   # differencing images: match on the base file
             while IFS='|' read -r c p d f; do [[ $f == *.iso || $f == emptydrive ]] && continue
                 b=$(medium_base "$f"); [[ $b == "$ref" || $b == */$ref ]] && { line="$c|$p|$d|$f"; break; }; done < <(vm_media)
@@ -287,7 +287,7 @@ cmd_ip() {
 ssh_target() {
     local vm=$1 pf ip
     vm_info "$vm"
-    pf=$(vm_grep '^Forwarding\(' | grep -E ',22"$' | head -1 | sed -E 's/^[^=]+="([^,]*),([^,]*),([^,]*),([^,]*),([^,]*),([^,]*)"$/\4/')
+    pf=$(vm_grep '^Forwarding\(' | grep -E ',22"$' | sed -n 1p | sed -E 's/^[^=]+="([^,]*),([^,]*),([^,]*),([^,]*),([^,]*),([^,]*)"$/\4/')
     [[ -n $pf ]] && { echo "localhost:$pf"; return 0; }
     ip=$(VBoxManage guestproperty enumerate "$vm" 2>/dev/null | grep -oE 'V4/IP[^0-9]*[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9.]+$' | grep -v '^10\.0\.2\.' | head -1 || true)
     [[ -n $ip ]] && { echo "$ip"; return 0; }
@@ -724,7 +724,7 @@ spec_from() {
         echo "# captured from VM $vm on $(date +%F)"
         printf 'name       = %s\n' "$vm"
         local od; od=$(vm_get ostype); printf 'ostype     = %s\n' "$(ostype_id "$od")"
-        local iso; iso=$(vm_media | awk -F'|' '$4 ~ /\.iso$/{print $4; exit}'); [[ -n $iso ]] && printf 'iso        = %s\n' "$iso"
+        local iso; iso=$(vm_media | awk -F'|' '$4 ~ /\.iso$/ && !f{print $4; f = 1}'); [[ -n $iso ]] && printf 'iso        = %s\n' "$iso"
         printf 'folder     = %s\n' "$(dirname "$(dirname "$(vm_get CfgFile)")")"
         printf 'cpus       = %s\nram        = %s\nvram       = %s\n' "$(vm_get cpus)" "$(human_mb "$(vm_get memory)")" "$(vm_get vram)"
         printf 'firmware   = %s\nchipset    = %s\ngraphics   = %s\n' "$(vm_get firmware | tr 'A-Z' 'a-z')" "$(vm_get chipset)" "$(vm_get graphicscontroller)"
@@ -978,7 +978,7 @@ cmd_packer() {
     [[ $fam == windows ]] && { shutdown='shutdown /s /t 10 /f'; comm=winrm; }
     local iface; case $(sp controller sata) in nvme) iface=pcie;; virtio) iface=virtio;; scsi) iface=scsi;; ide) iface=ide;; *) iface=sata;; esac
     local nictype; nictype=$(kv_get "${SPEC_NICS[0]:-nat}" type 82540EM)
-    local disk0=$(to_mb "$(kv_first "${SPEC_DISKS[0]:-40G}")")
+    local disk0; disk0=$(to_mb "$(kv_first "${SPEC_DISKS[0]:-40G}")")   # split: to_mb dies on a bad size
     local extra_vbm=""
     [[ $(sp nested off) == on ]] && extra_vbm+='    ["modifyvm", "{{.Name}}", "--nested-hw-virt", "on"],'$'\n'
     [[ $(sp 3d off) == on ]] && extra_vbm+='    ["modifyvm", "{{.Name}}", "--accelerate-3d", "on"],'$'\n'
@@ -1081,7 +1081,8 @@ cmd_vagrant() {
     [[ -n $box ]] || die "no base box: set box = in the spec or pass --box (e.g. ubuntu/noble64, generic/debian12, or a box built by 'vboxctl packer --box')"
     [[ $net == *. ]] || net="$net."
     [[ -n $bridge ]] || bridge=$(first_bridge); [[ -n $bridge ]] || bridge=enp0s31f6
-    local name=$(sp name) ram=$(to_mb "$(sp ram 2G)") cpus=$(sp cpus 2)
+    local name=$(sp name) ram cpus=$(sp cpus 2)
+    ram=$(to_mb "$(sp ram 2G)")   # split: to_mb dies on a bad size, and 'local x=$(...)' would hide it
     out=${out:-$PWD/Vagrantfile.$name}
     local i servers="" ; for i in $(seq 1 "$nodes"); do
         servers+="  { hostname: \"${name}$i\", ip: \$net+\"$((first+i-1))\", mac: \"$(printf '020027%06X' $(( (RANDOM*32768+RANDOM) % 16777216 )))\" },"$'\n'; done

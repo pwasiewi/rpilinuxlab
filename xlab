@@ -421,7 +421,7 @@ cmd_stage3() {
     info "Resolving latest stage3 (${STAGE3_FLAVOR}) from ${AUTOBUILDS}"
     local relpath
     relpath=$(curl -fsSL "${AUTOBUILDS}/${latest_txt}" \
-        | awk '/^[0-9]{8}T[0-9]{6}Z\// {print $1; exit}')
+        | awk '/^[0-9]{8}T[0-9]{6}Z\// && !f {print $1; f = 1}')
     [[ -n ${relpath} ]] || die "Could not parse ${latest_txt}"
     local tarball; tarball=$(basename "${relpath}")
 

@@ -47,6 +47,9 @@ SCRIPTS=(
     # house silent-failure patterns shellcheck does not report (python3 only);
     # the images ship shellcheck and ruff, this is the third gate (added 2026-12-07)
     bashpat
+    # one verdict per script: bash -n + shellcheck + bashpat, ruff for Python
+    # (added 2026-12-07; finds bashpat next to itself)
+    lintgate
 )
 
 # --- live/tools-amd64: x86/UEFI chain + desktop tools absent on the Pi ------
