@@ -652,7 +652,9 @@ cmd_list() {
     local lc; lc=$(localconfig)
     declare -A LO=() CT=()
     while IFS=$'\t' read -r a v; do LO[$a]="$v"; done < <(vdf_py lo-list "${lc}")
-    while IFS=$'\t' read -r a v _; do CT[$a]="$v"; done < <(vdf_py ct-list "${CONFIG_VDF}")
+    # ct-list fields go through a unit separator: tab is IFS whitespace and Steam writes entries with an
+    # empty name, which would shift the priority into the name
+    while IFS=$'\037' read -r a v _; do CT[$a]="$v"; done < <(vdf_py ct-list "${CONFIG_VDF}" | tr '\t' '\037')
     printf '%-8s %-42s %8s  %-22s %s\n' APPID NAME SIZE PROTON LAUNCH-OPTIONS
     while read -r m; do
         appid=$(acf_key "${m}" appid); name=$(acf_key "${m}" name); size=$(acf_key "${m}" SizeOnDisk)
@@ -828,7 +830,7 @@ cmd_proton() {
         list)
             declare -A USES=()
             local a n _
-            while IFS=$'\t' read -r a n _; do USES[$n]=$(( ${USES[$n]:-0} + 1 )); done < <(vdf_py ct-list "${CONFIG_VDF}")
+            while IFS=$'\037' read -r a n _; do if [[ -n ${n} ]]; then USES[$n]=$(( ${USES[$n]:-0} + 1 )); fi; done < <(vdf_py ct-list "${CONFIG_VDF}" | tr '\t' '\037')
             printf '%-24s %-7s %-32s %5s  %s\n' NAME KIND VERSION GAMES PATH
             local kind ver path
             while IFS=$'\t' read -r n kind ver path; do
@@ -934,11 +936,11 @@ cmd_proton() {
         stale)
             local have_names; have_names=$(installed_tools | cut -f1)
             local a n p any=no
-            while IFS=$'\t' read -r a n p; do
+            while IFS=$'\037' read -r a n p; do
                 case ${n} in proton_*|SteamLinuxRuntime*|"") continue ;; esac
                 grep -qxF -- "${n}" <<< "${have_names}" && continue
                 any=yes; printf '%-8s %-30.30s → %s (missing)\n' "${a}" "$(app_name "${a}")" "${n}"
-            done < <(vdf_py ct-list "${CONFIG_VDF}")
+            done < <(vdf_py ct-list "${CONFIG_VDF}" | tr '\t' '\037')
             [[ ${any} == yes ]] && echo "(Steam silently falls back to the default tool for these; fix with: steamctl -s proton set <appid> <name>)"
             [[ ${any} == no ]] && echo "No stale pins."
             return 0 ;;

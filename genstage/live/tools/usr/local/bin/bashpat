@@ -86,6 +86,21 @@ RULES: dict[str, tuple[str, str]] = {
     "HP31": ("W", "optional grep inside an assignment pipeline under 'set -e' + pipefail: no match = silent exit; "
                   "guard the grep: '{ grep ... || true; } | ...'"),
     "HP32": ("N", "'shopt -s dotglob' never switched off again in this file"),
+    "HP33": ("N", "'exit' in a file without a shebang: if it is sourced into a shell, exit closes that shell; "
+                  "use return"),
+    "HP34": ("N", "'rm -rf' on a bare variable never shown to be non-empty (no test, guard call or literal part): write \"${var:?}\" or prove the path "
+                  "is yours first"),
+    "HP35": ("N", "'rsync -a' into a root tree without -H -A -X: hardlinks, ACLs and file capabilities are lost"),
+    "HP36": ("N", "unquoted heredoc that writes a script: these variables expand NOW, at generation time "
+                  "(escape as \\$var if the generated script should see them)"),
+    "HP37": ("W", "'x=$(cmd | grep -c ...) || x=0' under pipefail: when cmd exits non-zero the valid count is "
+                  "replaced by 0; use '|| true'"),
+    "HP38": ("N", "'[[ -e $f ]] && continue' as a copy guard: -e follows symlinks, a dangling link is redone "
+                  "every run; add '|| -L $f'"),
+    "HP39": ("N", "$1 used at top level under 'set -u' before any argument check: 'unbound variable' with no "
+                  "arguments; use ${1:-}"),
+    "HP40": ("W", "systemd unit: single $ inside 'sh -c' in an Exec line is expanded by systemd, not the shell; "
+                  "write $$"),
 }
 
 RE_HEREDOC = re.compile(r"<<-?\s*(?:\\?(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1)")
@@ -95,6 +110,37 @@ RE_ASSIGN_SUBST = re.compile(r"(?:^|[\s;(])(?:local\s+|declare\s+(?:-\w+\s+)*|re
 RE_GUARDED_HEAD = re.compile(r"^\s*(?:if|elif|while|until|!)\b")
 SMALL_WRITERS = re.compile(r"(?:^\s*|[;&(]\s*|\b(?:then|do|if|elif|while|until|else)\s+|!\s*)(?:echo|printf)\b[^;&]*$|<<<[^;&]*$")
 SUDO_KEPT = re.compile(r"^(?:LANG|LANGUAGE|LC_\w+|TERM|DISPLAY|SUDO_\w+|TZ|COLORS|XAUTHORITY)$")
+
+
+RE_FUNC_HEAD = re.compile(r"^\s*(?:function\s+\w+|[\w:.-]+\s*\(\))")
+RE_EXPANSION = re.compile(r"\$\{\w+:-\}|\$\{[^}:]*\}|\$\w+|\$\([^)]*\)?")
+
+
+def rm_proven(lines: list, idx: int, name: str) -> bool:
+    """True when the path in VAR is shown to be ours before 'rm -rf "$VAR"' on line idx.
+
+    Inside the function (or the 40 lines above): a test of the variable, ${VAR:?}, a mktemp
+    assignment, a pattern match, or a guard call that names it (confirm, assert_*, need_*,
+    no_mounts_under, valid_*). Anywhere above: an assignment with a literal part, which
+    cannot expand to an empty string ("${ROOT}/build", ${X:-/default}).
+    """
+    var = re.escape(name)
+    ref = r"\"?\$\{?" + var + r"\b"
+    start = max(0, idx - 40)
+    for j in range(idx - 1, -1, -1):
+        if RE_FUNC_HEAD.match(lines[j].code):
+            start = j
+            break
+    near = " ".join(x.code for x in lines[start:idx + 1])
+    if re.search(r"-[nzdefL]\s+" + ref + r"|\$\{" + var + r":\?|\b" + var + r"=\"?\$\(mktemp|"
+                 + ref + r"\}?\"?\s*(?:==|!=|=~)|"
+                 r"\b(?:confirm\w*|assert_\w+|need_\w+|valid_\w+|no_mounts_under)\b[^;&|]*\$\{?" + var + r"\b", near):
+        return True
+    for x in lines[:idx]:
+        for am in re.finditer(r"(?:^|[\s;])" + var + r"=(\"[^\"]*\"|\S*)", x.code):
+            if re.search(r"[A-Za-z0-9]", RE_EXPANSION.sub("", am.group(1))):
+                return True
+    return False
 
 
 @dataclass
@@ -111,6 +157,7 @@ class Script:
     suppress: dict[int, set[str] | None] = field(default_factory=dict)   # line -> codes (None = all)
     lost_sync: int = 0
     text: str = ""
+    docs: list[tuple[int, bool, str, list[str]]] = field(default_factory=list)   # line, quoted, header code, body
 
 
 def lex(path: str, text: str) -> Script:
@@ -124,7 +171,7 @@ def lex(path: str, text: str) -> Script:
         start = i + 1
         raw_parts: list[str] = []
         code_parts: list[str] = []
-        heredocs: list[tuple[str, bool]] = []
+        heredocs: list[tuple[str, bool, bool]] = []
         while True:
             s = phys[i]
             m = RE_SUPPRESS.search(s)
@@ -175,10 +222,13 @@ def lex(path: str, text: str) -> Script:
                 j += 1
             code = "".join(out)
             if not quote:
-                for hm in RE_HEREDOC.finditer(code):
+                # match on the raw text (the code view blanks a quoted delimiter), at a << that is code
+                for hm in RE_HEREDOC.finditer(s[:len(code)]):
+                    if code[hm.start():hm.start() + 2] != "<<":
+                        continue
                     if code[max(0, hm.start() - 1):hm.start()] == "<":      # <<< here-string
                         continue
-                    heredocs.append((hm.group(2), "<<-" in hm.group(0)))
+                    heredocs.append((hm.group(2), "<<-" in hm.group(0), bool(hm.group(1)) or "\\" in hm.group(0)))
             raw_parts.append(s)
             code_parts.append(code)
             i += 1
@@ -186,15 +236,31 @@ def lex(path: str, text: str) -> Script:
             if not cont or i >= n:
                 break
         sc.lines.append(Line(start, "\n".join(raw_parts), " ".join(p.rstrip("\\") for p in code_parts)))
-        for delim, strip in heredocs:                         # skip heredoc bodies
+        for delim, strip, quoted in heredocs:                 # heredoc bodies are not code lines
+            first, body_lines = i + 1, []
             while i < n:
                 body = phys[i].lstrip("\t") if strip else phys[i]
                 i += 1
                 if body == delim:
                     break
+                body_lines.append(body)
+            sc.docs.append((first, quoted, sc.lines[-1].code, body_lines))
     if quote:
         sc.lost_sync = quote_start
     return sc
+
+
+def unit_exec_bug(line: str) -> bool:
+    """An Exec*= line running 'sh -c' whose script uses a single $ (systemd expands it first)."""
+    m = re.match(r"\s*Exec\w*=.*\b(?:sh|bash)\s+-\w*c\s+(.*)$", line)
+    return bool(m and re.search(r"(?<!\$)\$(?!\$)\{?[A-Za-z_]", m.group(1)))
+
+
+def find_unit(text: str) -> list[tuple[int, str]]:
+    return [(no, "HP40") for no, line in enumerate(text.split("\n"), 1) if unit_exec_bug(line)]
+
+
+UNIT_SUFFIXES = (".service", ".socket", ".timer", ".mount", ".path")
 
 
 def find(sc: Script, strict: bool) -> list[tuple[int, str]]:
@@ -372,6 +438,58 @@ def find(sc: Script, strict: bool) -> list[tuple[int, str]]:
                 r"=\"?\$\(\s*(?:\w+=\S+\s+)*[ef]?grep\b(?!\s+(?:-\w+\s+)*-\w*c\b)[^|)]*\|[^|]", c):
             add(ln.no, "HP31")
 
+    nounset = strict or bool(re.search(r"^\s*set\s+-[a-zA-Z]*u|^\s*set\s+-o\s+nounset", code_all, re.M))
+    sourced = not text.startswith("#!")
+    arg_checked = False
+    subshell = 0                                  # rough depth of multi-line ( ... ) blocks
+    for idx, ln in enumerate(lines):
+        c = ln.code
+        st = c.strip()
+        if not st:
+            continue
+        if st.startswith(")"):
+            subshell = max(0, subshell - 1)
+        opens = re.match(r"^\((?!\()", st) is not None and st.count("(") > st.count(")")
+        if sourced and not subshell and not opens and not re.match(r"^\((?!\()", st) and re.search(r"(?:^|[;&|{]\s*|\b(?:then|do|else)\s+)exit\b", st):
+            add(ln.no, "HP33")
+        if opens:
+            subshell += 1
+        m = re.search(r"\brm\s+(?:-\w+\s+)*-\w*r\w*\s+(?:-\w+\s+)*(?:--\s+)?\"?\$\{?([A-Za-z_]\w*)\}?\"?(?:/\*?)?(?:\s|;|$)", c)
+        if (m and not re.search(r"\bcommand\s+rm\b.*\$\{\w+:\?", c)
+                and not re.match(r"\s*(?:echo|printf|info|warn|die|log|msg|note|error)\b", c)   # a message, not a command
+                and not rm_proven(lines, idx, m.group(1))):
+            add(ln.no, "HP34")
+        m = re.search(r"\brsync\s+((?:-\S+\s+)+)", c)
+        if m and re.search(r"(?:^|\s)-\w*a", m.group(1)) and not re.search(r"-\w*[HAX]|--hard-links|--xattrs", m.group(1)):
+            dest = c.split()[-1] if c.split() else ""
+            if re.search(r"rootfs|root\b|/mnt/gentoo", dest, re.I):
+                add(ln.no, "HP35")
+        if pipefail and re.search(r"=\"?\$\([^()]*\|\s*(?:\w+\s+)?[ef]?grep\s+(?:-\w+\s+)*-\w*c\b[^()|]*\)\"?\s*\|\|\s*\w+=0\b", c):
+            add(ln.no, "HP37")
+        if re.search(r"\[\[?\s+-e\s+\S+\s+\]\]?\s*&&\s*continue\b", c):
+            add(ln.no, "HP38")
+        if nounset and not arg_checked:
+            if re.search(r"\$#|\$\{#\}|\$\{1[:\-?+]|\$[@*]|\$\{[@*]", c):
+                arg_checked = True
+            elif ln.raw[:1] not in (" ", "\t", "}") and re.search(r"(?<![\\$])\$1\b|\$\{1\}", c) \
+                    and not re.match(r"^(?:function\s+)?[\w:.-]+\s*\(\)", st):
+                add(ln.no, "HP39")
+
+    for first, quoted, header, body in sc.docs:
+        nonblank = [b for b in body if b.strip()]
+        if not quoted and nonblank and nonblank[0].startswith("#!") and re.search(r"\b(?:cat|tee)\b", header):
+            dnames: list[str] = []
+            for b in body:
+                for v in re.findall(r"(?<![\\$])\$\{?([A-Za-z_]\w*)", b.split(" #", 1)[0]):
+                    if v not in dnames:
+                        dnames.append(v)
+            if dnames:
+                out.append((first - 1, "HP36:" + " ".join("$" + v for v in dnames[:8]) + (" ..." if len(dnames) > 8 else "")))
+        if quoted or not re.search(r"\$", "".join(body)):
+            for k, b in enumerate(body):
+                if unit_exec_bug(b):
+                    add(first + k, "HP40")
+
     if has_exit_trap and not has_sig_trap:
         add(exit_trap_line, "HP30")
     m3 = re.search(r"shopt\s+-s\s+[\w ]*dotglob", code_all)
@@ -457,6 +575,43 @@ CASES: list[tuple[str, bool, str]] = [
     ("HP31", False, "x=$({ grep -m1 '^key=' <<< \"$body\" || true; } | cut -d= -f2-)"),
     ("HP32", True, "shopt -s dotglob\nmv a/* b/"),
     ("HP32", False, "shopt -s dotglob\nmv a/* b/\nshopt -u dotglob"),
+    ("HP33", True, "helper() { echo x; }\n[[ -n $A ]] || exit 1"),
+    ("HP33", False, "#!/bin/bash\n[[ -n $A ]] || exit 1"),
+    ("HP33", False, "helper() { echo x; }\n[[ -n $A ]] || return 1"),
+    ("HP33", False, "f() {\n    ( cd /x || exit 2\n      work || exit 3\n    )\n}"),
+    ("HP34", True, '#!/bin/bash\nrm -rf "$dir"'),
+    ("HP34", True, '#!/bin/bash\nrm -rf "$dir"/*'),
+    ("HP34", False, '#!/bin/bash\nrm -rf "${dir:?}"'),
+    ("HP34", False, '#!/bin/bash\n[[ -n $dir ]] || exit 1\nrm -rf "$dir"'),
+    ("HP34", False, '#!/bin/bash\ndir=$(mktemp -d)\nrm -rf "$dir"'),
+    ("HP34", False, '#!/bin/bash\nB=${B:-/mnt/x}\nst=$B/stage\nrm -rf "$st"'),
+    ("HP34", False, '#!/bin/bash\nf() {\nlocal d="${1%/}"\nno_mounts_under "${d}"\nrm -rf "${d}"\n}'),
+    ("HP34", True, '#!/bin/bash\nf() {\nlocal d="${1%/}"\nrm -rf "${d}"\n}'),
+    ("HP34", True, '#!/bin/bash\nd=$(readlink -f "$1")\nrm -rf "$d"'),
+    ("HP34", False, '#!/bin/bash\ninfo "then remove it: rm -rf ${backup}"'),
+    ("HP34", False, '#!/bin/bash\n[[ $st == */x.stage ]] || exit 1\nrm -rf "$st"'),
+    ("HP35", True, '#!/bin/bash\nrsync -a src/ "${ROOTFS}/"'),
+    ("HP35", False, '#!/bin/bash\nrsync -aHAX --numeric-ids src/ "${ROOTFS}/"'),
+    ("HP35", False, '#!/bin/bash\nrsync -a src/ /backup/docs/'),
+    ("HP36", True, '#!/bin/bash\ncat > init <<EOF\n#!/bin/sh\necho $dir\nEOF'),
+    ("HP36", False, "#!/bin/bash\ncat > init <<'EOF'\n#!/bin/sh\necho $dir\nEOF"),
+    ("HP36", False, '#!/bin/bash\ncat > init <<EOF\n#!/bin/sh\necho \\$dir\nEOF'),
+    ("HP36", False, '#!/bin/bash\ncat <<EOF\nusage: $0 FILE\nEOF'),
+    ("HP37", True, '#!/bin/bash\nn=$(shellcheck f | grep -c warning) || n=0'),
+    ("HP37", False, '#!/bin/bash\nn=$(shellcheck f | grep -c warning) || true'),
+    ("HP37", False, '#!/bin/bash\nn=$(grep -c warning f) || n=0'),
+    ("HP38", True, '#!/bin/bash\nfor f in a b; do [[ -e $dst/$f ]] && continue; cp "$f" "$dst"; done'),
+    ("HP38", False, '#!/bin/bash\nfor f in a b; do [[ -e $dst/$f || -L $dst/$f ]] && continue; done'),
+    ("HP39", True, '#!/bin/bash\nset -u\n[ "$1" = start ] && echo go'),
+    ("HP39", False, '#!/bin/bash\nset -u\n[ "${1:-}" = start ] && echo go'),
+    ("HP39", False, '#!/bin/bash\nset -u\n(( $# )) || exit 2\n[ "$1" = start ] && echo go'),
+    ("HP39", False, '#!/bin/bash\nset -u\nf() {\n    echo "$1"\n}'),
+    ("HP40", True, "ExecStart=/bin/sh -c 'for n in 1 2; do echo ${n}; done'"),
+    ("HP40", False, "ExecStart=/bin/sh -c 'for n in 1 2; do echo $${n}; done'"),
+    ("HP40", False, "ExecStart=/usr/bin/tool --dir ${STATE_DIRECTORY}"),
+    ("HP40", True, "#!/bin/bash\ncat > u.service <<'EOF'\n[Service]\nExecStart=/bin/sh -c 'echo $n'\nEOF"),
+    ("HP01", False, "#!/bin/bash\ncat > f <<'EOF'\nps | grep -q x\nit's fine\nEOF\necho done"),
+    ("HP00", False, "#!/bin/bash\ncat > f <<'EOF'\nit's fine\nEOF\necho done"),
     ("HP00", True, "echo 'unterminated"),
     ("HP01", False, "# a | grep -q b in a comment\necho 'a | grep -q b'"),
     ("HP01", False, "cat <<EOF\nps | grep -q x\nEOF"),
@@ -469,8 +624,8 @@ def selftest() -> int:
     bad = 0
     for code, want, snippet in CASES:
         sc = lex("case", snippet)
-        got = any(c == code and not (n in sc.suppress and (sc.suppress[n] is None or c in (sc.suppress[n] or set())))
-                  for n, c in find(sc, strict=True))
+        got = any(c.partition(":")[0] == code and not (n in sc.suppress and (sc.suppress[n] is None or c.partition(":")[0] in (sc.suppress[n] or set())))
+                  for n, c in (find_unit(snippet) if code == "HP40" and "<<" not in snippet else find(sc, strict=True)))
         if got != want:
             bad += 1
             print(f"FAIL {code} expected {'a hit' if want else 'no hit'}: {snippet!r}")
@@ -522,7 +677,9 @@ def main(argv: list[str]) -> int:
         if "bashpat: skip-file" in "\n".join(text.split("\n", 10)[:10]):
             continue
         sc = lex(path, text)
-        for no, code in sorted(set(find(sc, strict))):
+        found = find_unit(text) if path.endswith(UNIT_SUFFIXES) else find(sc, strict)
+        for no, code_full in sorted(set(found)):
+            code, _, detail = code_full.partition(":")
             if code in exclude:
                 continue
             if no in sc.suppress:
@@ -536,7 +693,7 @@ def main(argv: list[str]) -> int:
                     continue
             else:
                 warns += 1
-            print(f"{path}:{no}: {code} [{lvl}] {msg}")
+            print(f"{path}:{no}: {code} [{lvl}] {msg}{' - ' + detail if detail else ''}")
     if not quiet:
         hidden = "" if show_all or not notes else " (-a shows them)"
         print(f"bashpat: {len(files)} file(s), {warns} warning(s), {notes} note(s){hidden}", file=sys.stderr)

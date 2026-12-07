@@ -30,8 +30,9 @@ Verdicts:
   SKIP  not a bash or Python script
 
 Exit: 0 no FAIL, 1 a FAIL (or a WARN with -s), 2 usage or a missing tool.
-Files without a shebang count as bash when they end in .sh (sourced libraries: bashpat -s)
-and as Python when they end in .py.
+Files without a shebang count as bash when they end in .sh (sourced libraries: bashpat -s),
+as Python when they end in .py, and systemd units (.service .timer ...) get the unit rule of bashpat.
+--staged leaves out anything under a fixtures/ directory (test inputs that are broken on purpose).
 EOF
 }
 
@@ -45,7 +46,8 @@ kind_of() {
         '#!'*python*) echo python ;;
         '#!'*bash*|'#!'*/sh|'#!'*/sh\ *|'#!'*'env sh'*) echo bash ;;
         '#!'*) echo other ;;
-        *) case $f in *.sh) echo bashlib ;; *.py) echo python ;; *) echo other ;; esac ;;
+        *) case $f in *.sh) echo bashlib ;; *.py) echo python ;;
+               *.service|*.socket|*.timer|*.mount|*.path) echo unit ;; *) echo other ;; esac ;;
     esac
 }
 
@@ -99,6 +101,8 @@ BASHPAT=$(dirname "$(readlink -f "$0")")/bashpat
 if (( STAGED )); then
     top=$(git rev-parse --show-toplevel 2>/dev/null) || die "--staged needs a git work tree"
     while IFS= read -r -d '' f; do
+        # test fixtures are broken on purpose: a hook that reports them every time trains people to ignore it
+        case $f in */fixtures/*|fixtures/*) continue ;; esac
         FILES+=("$top/$f")
     done < <(git -C "$top" diff --cached --name-only --diff-filter=ACM -z)
     if (( ${#FILES[@]} == 0 )); then exit 0; fi
@@ -143,6 +147,12 @@ check_bash() {   # FILE LIB(0|1)
     report "$verdict" "$f" "$why"
 }
 
+check_unit() {   # systemd unit: only the Exec 'sh -c' dollar rule applies
+    local f=$1 n
+    n=$("$BASHPAT" -q "$f" 2>/dev/null | tee "$TMP" | grep -c ' \[W\] ') || true
+    if (( n )); then n_warn=$((n_warn + 1)); report WARN "$f" "bashpat $n"; else n_ok=$((n_ok + 1)); report OK "$f" ""; fi
+}
+
 check_python() {
     local f=$1 why="" verdict=OK n
     : > "$TMP"
@@ -182,6 +192,7 @@ for f in "${FILES[@]}"; do
         bash) check_bash "$f" 0 ;;
         bashlib) check_bash "$f" 1 ;;
         python) check_python "$f" ;;
+        unit) check_unit "$f" ;;
         missing) echo "lintgate: no such file: $f" >&2; n_fail=$((n_fail + 1)) ;;
         *) n_skip=$((n_skip + 1)); (( STAGED )) || report SKIP "$f" "" ;;
     esac
