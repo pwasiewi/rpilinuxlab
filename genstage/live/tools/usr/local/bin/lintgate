@@ -42,6 +42,8 @@ kind_of() {
     local f=$1 first=""
     [[ -f $f ]] || { echo missing; return 0; }
     IFS= read -r first < "$f" 2>/dev/null || true
+    # a GRUB custom entry file: line 2 execs tail on itself, the rest is menu text, not shell
+    if [[ $first == '#!'* ]] && sed -n 2p "$f" 2>/dev/null | grep -E '^exec tail -n \+[0-9]+ \$0' >/dev/null; then echo other; return 0; fi
     case $first in
         '#!'*python*) echo python ;;
         '#!'*bash*|'#!'*/sh|'#!'*/sh\ *|'#!'*'env sh'*) echo bash ;;

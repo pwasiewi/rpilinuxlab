@@ -833,9 +833,9 @@ cmd_proton() {
             while IFS=$'\037' read -r a n _; do if [[ -n ${n} ]]; then USES[$n]=$(( ${USES[$n]:-0} + 1 )); fi; done < <(vdf_py ct-list "${CONFIG_VDF}" | tr '\t' '\037')
             printf '%-24s %-7s %-32s %5s  %s\n' NAME KIND VERSION GAMES PATH
             local kind ver path
-            while IFS=$'\t' read -r n kind ver path; do
+            while IFS=$'\037' read -r n kind ver path; do   # unit separator: an empty version must not shift the path
                 printf '%-24s %-7s %-32.32s %5s  %s\n' "${n}" "${kind}" "${ver}" "${USES[$n]:-0}" "${path}"
-            done < <(installed_tools | sort)
+            done < <(installed_tools | sort | tr '\t' '\037')
             echo
             echo "Pinned by Valve id (Steam-internal names, no directory):"
             for n in "${!USES[@]}"; do
@@ -2335,7 +2335,7 @@ EOF
             # Invoked by the browser through the .desktop handler: no terminal to
             # read, so everything is logged and the outcome goes to notify-send.
             local nxlog="${MOD_STATE}/nxm.log"; mkdir -p "${MOD_STATE}"
-            local dom mid fid nk ne; IFS=$'\t' read -r dom mid fid nk ne < <(mod_py nxm "$1")
+            local dom mid fid nk ne; IFS=$'\037' read -r dom mid fid nk ne < <(mod_py nxm "$1" | tr '\t' '\037')
             local g; case ${dom} in cyberpunk2077) g=cp2077 ;; witcher3) g=witcher3 ;; *) g="" ;; esac
             local out rc=0
             if [[ -z ${g} ]]; then out="nxm link for '${dom}' — not a game steamctl mods"; rc=1
