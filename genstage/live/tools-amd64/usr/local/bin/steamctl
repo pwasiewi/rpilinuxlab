@@ -386,8 +386,15 @@ steam_cmd() {  # forwarded to the running client, or starts one
     fi
 }
 
+# Steam Deck: in Gaming Mode Steam IS the session (gamescope-session.service runs gamescope -e ... steam).
+# Stopping it ends the session; /usr/lib/steamos/steam-short-session-tracker counts Steam runs shorter
+# than 60 s and after 3 of them moves ~/.steam aside and re-bootstraps the client (read in SteamOS 3.9.5,
+# 2026-12-03; not provoked on purpose). VDF edits are therefore done from Desktop Mode, where Steam is an
+# ordinary autostart app (app-steam@autostart.service) and -s/-r work as on a desktop.
+in_gaming_mode() { systemctl --user is-active --quiet gamescope-session.service 2>/dev/null; }
 stop_steam() {
     steam_running || { info "Steam is not running."; return 0; }
+    in_gaming_mode && die "Gaming Mode: Steam is the session itself and cannot be stopped for an edit. Switch to Desktop Mode (Steam > Power > Switch to Desktop), then use -s."
     info "Shutting Steam down (steam -shutdown) …"
     steam -shutdown >/dev/null 2>&1 || true
     local i
@@ -400,6 +407,13 @@ stop_steam() {
 start_steam() {
     steam_running && { info "Steam already running."; return 0; }
     info "Starting Steam …"
+    # Desktop Mode on the Deck: Steam belongs in its own unit app-steam@autostart.service. Started with
+    # setsid from a terminal it lands in that terminal's scope (2026-12-03: Konsole's tab scope), and
+    # closing the terminal can then take Steam and a running game down with it.
+    if systemctl --user cat app-steam@autostart.service >/dev/null 2>&1; then
+        systemctl --user start app-steam@autostart.service && return 0
+        warn "systemctl --user start app-steam@autostart.service failed; starting Steam directly."
+    fi
     setsid steam >/dev/null 2>&1 < /dev/null &
 }
 
@@ -470,6 +484,18 @@ app_manifest() {
     return 1
 }
 human() { numfmt --to=iec --suffix=B "${1:-0}" 2>/dev/null || echo "$1"; }
+# compat_dir <appid> → the game's compatdata dir. Steam may keep it in ANOTHER library than the game
+# (Steam Deck 2026-12-03: Gothic 1 Remake on the SD card, its prefix in ~/.local/share/Steam), so look
+# in the game's library first, then in every library; print the game's own one when none exists.
+compat_dir() {
+    local m lib own=""
+    m=$(app_manifest "$1") && own="$(dirname "${m}")/compatdata/$1"
+    [[ -n ${own} && -d ${own} ]] && { echo "${own}"; return; }
+    while read -r lib; do
+        [[ -d ${lib}/steamapps/compatdata/$1 ]] && { echo "${lib}/steamapps/compatdata/$1"; return; }
+    done < <(libraries)
+    echo "${own}"
+}
 
 # ------------------------------------------------------------- presets ----
 # name|placement|token(s)      placement: env (front), pre (before %command%),
@@ -666,7 +692,7 @@ cmd_info() {
         echo "Install dir:    $(dirname "${m}")/common/$(acf_key "${m}" installdir)"
         echo "Size on disk:   $(human "$(acf_key "${m}" SizeOnDisk)")"
         echo "StateFlags:     $(acf_key "${m}" StateFlags)  (4 = fully installed, 6 = update pending)"
-        local pfx="$(dirname "${m}")/compatdata/${appid}/pfx"
+        local pfx="$(compat_dir ${appid})/pfx"
         [[ -d ${pfx} ]] && echo "Proton prefix:  ${pfx}" || echo "Proton prefix:  (none — native, or never launched)"
     else
         echo "Installed:      no"
@@ -685,7 +711,7 @@ cmd_info() {
 cmd_compat() {
     local appid; appid=$(resolve_app "${1:?compat <game>}")
     local m; m=$(app_manifest "${appid}") || die "${appid} is not installed."
-    local d="$(dirname "${m}")/compatdata/${appid}"
+    local d="$(compat_dir ${appid})"
     [[ -d ${d} ]] || die "No compatdata for ${appid} (native game, or never launched under Proton)."
     echo "${d}"
     ls -la "${d}"
@@ -887,10 +913,10 @@ cmd_proton() {
                 a=$(resolve_app "${1:?proton set <game> <name>}"); n="${2:?proton set <game> <name>}"
             fi
             # the tag is enough: GE-Proton11-6 → GE-Proton11-6-x86_64 when that is the tool's name
-            if ! installed_tools | cut -f1 | grep -qxF -- "${n}" && installed_tools | cut -f1 | grep -qxF -- "${n}-x86_64"; then
+            if ! installed_tools | cut -f1 | grep -xF -- "${n}" >/dev/null && installed_tools | cut -f1 | grep -xF -- "${n}-x86_64" >/dev/null; then
                 n="${n}-x86_64"
             fi
-            if ! installed_tools | cut -f1 | grep -qxF -- "${n}"; then
+            if ! installed_tools | cut -f1 | grep -xF -- "${n}" >/dev/null; then
                 case ${n} in proton_*|SteamLinuxRuntime*) ;; *) die "'${n}' is neither in compatibilitytools.d nor a Valve id (proton_experimental, proton_hotfix, proton_9 …)." ;; esac
                 warn "'${n}' looks like a Valve id; not verifiable locally."
             fi
@@ -1118,7 +1144,7 @@ PYS
             ;;
         set)
             [[ $# -gt 0 ]] || die "sottr set KEY=VAL...   (ScreenW/ScreenH go to Setup, the rest to Graphics; nodialog = launcher off)"
-            ps -eo comm | grep -qi ShadowOfTheTomb && die "The game is running — it rewrites preferences on exit."
+            ps -eo comm | grep -i ShadowOfTheTomb >/dev/null && die "The game is running — it rewrites preferences on exit."
             command cp -f "${SOTTR_PREFS}" "${SOTTR_PREFS}.steamctl-bak"
             python3 - "${SOTTR_PREFS}" "$@" <<'PYS'
 import re, sys
@@ -1144,15 +1170,19 @@ PYS
             ;;
         bench)
             local label="${*:-run}"
-            ps -eo comm | grep -qiE 'ShadowOfTheTomb' && die "The game is already running."
+            ps -eo comm | grep -iE 'ShadowOfTheTomb' >/dev/null && die "The game is already running."
             grep -q 'GameOptionsDialogShouldShow" type="integer">0' "${SOTTR_PREFS}" || die "Feral launcher dialog is on — run: steamctl sottr set nodialog"
             mkdir -p "${SOTTR_SAVE}"; local mark; mark=$(mktemp); touch "${mark}"
             printf '%s\t%s\n' "$(date +%s)" "${label}" >> "${SOTTR_SAVE}/steamctl-labels.tsv"
             info "Launching the benchmark (three scenes, ~3.5 min) — do not start another game meanwhile."
             steam_cmd -applaunch 750920 --feral-benchmark
-            sleep 20
-            local i; for ((i = 0; i < 60; i++)); do ps -eo comm | grep -qi ShadowOfTheTomb || break; sleep 5; done
-            ps -eo comm | grep -qi ShadowOfTheTomb && warn "Still running after 5 min — reporting what exists."
+            # Steam can sit on a launch request for minutes (seen 2026-11-17: 3.5 min). A fixed
+            # sleep returned "done" with the old result, and the late game then collided with the
+            # next launch — wait for the process to APPEAR before waiting for it to go away.
+            local i; for ((i = 0; i < 60; i++)); do ps -eo comm | grep -i ShadowOfTheTomb >/dev/null && break; sleep 5; done
+            ps -eo comm | grep -i ShadowOfTheTomb >/dev/null || die "Game process did not appear within 5 min — Steam still holds the launch request; do not launch another game until it has run."
+            for ((i = 0; i < 60; i++)); do ps -eo comm | grep -i ShadowOfTheTomb >/dev/null || break; sleep 5; done
+            ps -eo comm | grep -i ShadowOfTheTomb >/dev/null && warn "Still running after 5 min — reporting what exists."
             cmd_sottr report 1 ;;
         report)
             local n="${1:-10}"
@@ -1394,7 +1424,7 @@ preset_path() {
     if [[ ${f} == @*:* ]]; then
         local appid="${f#@}"; appid="${appid%%:*}"; local rel="${f#*:}"
         local m; m=$(app_manifest "${appid}") || die "appid ${appid} is not installed here"
-        f="$(dirname "${m}")/compatdata/${appid}/pfx/drive_c/users/steamuser/${rel}"
+        f="$(compat_dir ${appid})/pfx/drive_c/users/steamuser/${rel}"
     fi
     echo "${f}"
 }
@@ -1476,7 +1506,7 @@ CP_PFX=""
 cp_pfx() {
     [[ -n ${CP_PFX} ]] && return 0
     local m; m=$(app_manifest 1091500) || die "Cyberpunk 2077 (1091500) is not installed."
-    CP_PFX="$(dirname "${m}")/compatdata/1091500/pfx/drive_c/users/steamuser"
+    CP_PFX="$(compat_dir 1091500)/pfx/drive_c/users/steamuser"
     [[ -d ${CP_PFX} ]] || die "No Proton prefix for 1091500 — launch the game once."
 }
 cmd_cp2077() {
@@ -1502,7 +1532,7 @@ PYC
             ;;
         set)
             [[ $# -gt 0 ]] || die "cp2077 set NAME=VALUE...  (e.g. DLSS=Quality FrameGeneration=Off RayTracedPathTracing=true)"
-            ps -eo comm | grep -qiE 'GameThread|Cyberpunk2077' && die "The game is running — it rewrites UserSettings.json on exit."
+            ps -eo comm | grep -iE 'GameThread|Cyberpunk2077' >/dev/null && die "The game is running — it rewrites UserSettings.json on exit."
             [[ -f ${US} ]] || die "No ${US} — launch the game once."
             command cp -f "${US}" "${US}.steamctl-bak"
             python3 - "${US}" "$@" <<'PYC'
@@ -1533,7 +1563,7 @@ PYC
         preset)  cmd_preset apply cp2077 "${1:?cp2077 preset NAME  (steamctl preset list)}" ;;
         bench)
             local label="${*:-run}"
-            ps -eo comm | grep -qiE 'GameThread|Cyberpunk2077|ShadowOfTheTomb' && die "A game is already running — Steam runs one session; a second launch stalls both."
+            ps -eo comm | grep -iE 'GameThread|Cyberpunk2077|ShadowOfTheTomb' >/dev/null && die "A game is already running — Steam runs one session; a second launch stalls both."
             # the FG factor is invisible in summary.json → record it with the label
             local fgcfg; fgcfg=$(python3 - "${US}" <<'PYC'
 import json, sys
@@ -1556,10 +1586,10 @@ PYC
             steam_cmd -applaunch 1091500 --launcher-skip -benchmark -skipStartScreen
             # protonfixes may first download DLSS DLLs (30-60 s) — wait for the
             # game process to APPEAR before waiting for it to go away.
-            local i; for ((i = 0; i < 36; i++)); do ps -eo comm | grep -qiE 'GameThread|Cyberpunk2077' && break; sleep 5; done
-            ps -eo comm | grep -qiE 'GameThread|Cyberpunk2077' || die "Game process did not appear within 3 min (see ~/.local/share/Steam/logs/console-linux.txt)."
-            for ((i = 0; i < 84; i++)); do ps -eo comm | grep -qiE 'GameThread|Cyberpunk2077' || break; sleep 5; done
-            ps -eo comm | grep -qiE 'GameThread|Cyberpunk2077' && warn "Still running after 7 min — reporting what exists."
+            local i; for ((i = 0; i < 36; i++)); do ps -eo comm | grep -iE 'GameThread|Cyberpunk2077' >/dev/null && break; sleep 5; done
+            ps -eo comm | grep -iE 'GameThread|Cyberpunk2077' >/dev/null || die "Game process did not appear within 3 min (see ~/.local/share/Steam/logs/console-linux.txt)."
+            for ((i = 0; i < 84; i++)); do ps -eo comm | grep -iE 'GameThread|Cyberpunk2077' >/dev/null || break; sleep 5; done
+            ps -eo comm | grep -iE 'GameThread|Cyberpunk2077' >/dev/null && warn "Still running after 7 min — reporting what exists."
             sleep 3
             [[ $(ls -1d "${RES}"/benchmark_* 2>/dev/null | wc -l) -gt ${before} ]] || warn "No new benchmarkResults directory — the run did not complete."
             cmd_cp2077 report 1 ;;
@@ -1646,6 +1676,8 @@ cmd_display() {
 # suspects (Wine's Wayland driver, the DLSS/NVAPI overrides) be dropped
 # without touching Heroic's settings.
 HEROIC_CFG="${XDG_CONFIG_HOME:-${HOME}/.config}/heroic"
+# Heroic as a Flatpak (the usual install on a Steam Deck) keeps its config under ~/.var/app
+[[ -d ${HEROIC_CFG} ]] || HEROIC_CFG="${HOME}/.var/app/com.heroicgameslauncher.hgl/config/heroic"
 HEROIC_LOGS="${XDG_DATA_HOME:-${HOME}/.local/share}/steamctl/heroic"
 
 # heroic_py <op> [args] — installed-game lookup and launch env from Heroic's
@@ -1872,7 +1904,7 @@ mod_game() {
             local m; m=$(app_manifest 1297900) || die "Gothic 1 Remake is not installed in any Steam library"
             MOD_ROOT="$(dirname "${m}")/common/$(acf_key "${m}" installdir)"
             # Unreal keeps the user-side ini files in the prefix, not the game dir
-            export MOD_PFXCFG="$(dirname "${m}")/compatdata/1297900/pfx/drive_c/users/steamuser/AppData/Local/G1R/Saved/Config/Windows" ;;
+            export MOD_PFXCFG="$(compat_dir 1297900)/pfx/drive_c/users/steamuser/AppData/Local/G1R/Saved/Config/Windows" ;;
         *) die "mod: game must be cp2077, witcher3 or gothic (got '$1')" ;;
     esac
     [[ -d ${MOD_ROOT} ]] || die "Game directory missing: ${MOD_ROOT}"
@@ -2380,9 +2412,9 @@ EOF
             if [[ ${planonly} == yes ]]; then
                 local tmp; tmp=$(mktemp -d); mod_extract "${file}" "${tmp}"; mod_py plan "${MOD_GAME}" "${MOD_ROOT}" "${tmp}" "${slug}" "${MOD_STATE}/${MOD_GAME}"; command rm -rf "${tmp}"; return 0
             fi
-            ! ps -eo comm | grep -qiE 'Cyberpunk2077|witcher3\.exe|G1R-Win64' || die "a game is running — close it first"
+            ! ps -eo comm | grep -iE 'Cyberpunk2077|witcher3\.exe|G1R-Win64' >/dev/null || die "a game is running — close it first"
             mod_install_archive "${file}" "${slug}" "${meta}"
-            [[ ${MOD_GAME} == witcher3 ]] && mod_py w3conflicts "${MOD_ROOT}" | grep -q ' edited by more than one mod' && mod_py w3conflicts "${MOD_ROOT}" | grep -v '^0 script' | head -3 | sed 's/^/  /' ;;
+            [[ ${MOD_GAME} == witcher3 ]] && mod_py w3conflicts "${MOD_ROOT}" | grep ' edited by more than one mod' >/dev/null && mod_py w3conflicts "${MOD_ROOT}" | grep -v '^0 script' | head -3 | sed 's/^/  /' ;;
         rm|remove)
             [[ $# -ge 1 ]] || die "mod ${MOD_GAME} rm <slug>"
             mod_py remove "${MOD_GAME}" "${MOD_ROOT}" "$1" "${MOD_STATE}/${MOD_GAME}" ;;
@@ -2424,7 +2456,7 @@ EOF
             elif [[ ${MOD_GAME} == gothic ]]; then
                 cmd_bench on 1297900 "${label}" >/dev/null; cmd_run 1297900
                 info "MangoHud logging armed (Shift+F2, 120 s); play the same route, quit when done"
-                sleep 30; while ps -eo comm | grep -q 'G1R-Win64'; do sleep 5; done
+                sleep 30; while ps -eo comm | grep 'G1R-Win64' >/dev/null; do sleep 5; done
                 cmd_bench off >/dev/null; cmd_bench report 1297900 | tail -n 3
             else
                 local out="${BENCH_DIR}/witcher3"; mkdir -p "${out}"

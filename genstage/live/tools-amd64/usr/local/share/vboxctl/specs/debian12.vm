@@ -24,6 +24,10 @@ hostname   = debian12.local
 locale     = en_US
 timezone   = Europe/Warsaw
 additions  = on
-post_install = apt-get install -y openssh-server sudo && usermod -aG sudo user
+# post_install runs in the d-i ramdisk, NOT in the installed system: prefix target commands with
+# 'chroot /target' (one command; '&&' would run the rest in the installer). 'in-target' is refused
+# there ("apt-install or in-target is already running"). VirtualBox's preseed already installs
+# sudo and puts the user in group sudo.
+post_install = chroot /target apt-get install -y openssh-server
 ssh_user   = user
 box        = generic/debian12

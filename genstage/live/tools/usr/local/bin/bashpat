@@ -1,0 +1,542 @@
+#!/usr/bin/env python3
+"""bashpat: house silent-failure patterns that shellcheck does not report.
+
+Rules come from the pattern catalogue
+(~/.claude/skills/gentoo-sysadmin/references/bash-silent-failure-patterns.md).
+Run it next to shellcheck, not instead of it.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from dataclasses import dataclass, field
+
+HELP = """\
+bashpat - house silent-failure patterns in bash scripts (the ones shellcheck misses)
+
+Usage: bashpat [options] FILE...
+
+  -a, --all        also print notes (N): likely fine, worth a look
+  -s, --strict     treat every file as running under 'set -euo pipefail'
+                   (for sourced libraries that inherit it from the caller)
+  -e, --exclude L  comma-separated rule codes to skip (HP02,HP10)
+  -l, --list       print the rule table and exit
+  -q, --quiet      no summary line
+      --selftest   run the built-in cases (one positive and one negative per rule)
+  -h, --help       this text
+
+Output: FILE:LINE: CODE [W|N] message
+Exit:   0 no warnings, 1 warnings found, 2 usage or unreadable file
+
+Suppress one line with a trailing comment or a comment on the line above:
+    # bashpat: ok            (all rules)
+    # bashpat: ok=HP01,HP02  (named rules)
+Skip a whole file with '# bashpat: skip-file' in its first 10 lines.
+
+Recommended gate for a script: bash -n F && shellcheck F && bashpat F
+"""
+
+RULES: dict[str, tuple[str, str]] = {
+    "HP00": ("N", "quote tracking lost sync in this file: later lines were not checked"),
+    "HP01": ("W", "'| grep -q' under pipefail: the writer can die of SIGPIPE (141) and a TRUE match reads as false; "
+                  "use 'grep ... >/dev/null' or avoid the pipe"),
+    "HP02": ("W", "early-exit reader (head / awk exit / sed q) in a pipe under pipefail: SIGPIPE on the writer fails "
+                  "the pipeline; add '|| true' and check the value, or do not exit early"),
+    "HP03": ("W", "'test && cmd' is the last command of a function: a false test makes the function return 1; "
+                  "use if/fi"),
+    "HP04": ("W", "'grep -c' exits 1 on zero matches: under 'set -e' the assignment kills the script; "
+                  "use 'n=$(grep -c ...) || n=0'"),
+    "HP05": ("W", "'grep -c ... || echo 0' yields two lines ('0' twice) on no match; use 'n=$(grep -c ...) || n=0'"),
+    "HP06": ("N", "IFS=$'\\t' read: tab is IFS whitespace, empty fields collapse and columns shift; "
+                  "use a non-whitespace separator"),
+    "HP07": ("W", "mount without -t in a script that runs mkfs: autodetect can pick a stale signature; "
+                  "give the type explicitly"),
+    "HP08": ("W", "'cd DIR && cmd &': the background job is a subshell, $! is not the pid of cmd; "
+                  "use 'cmd --dir' or '( cd DIR && exec cmd ) &'"),
+    "HP09": ("W", "'setsid ... &' followed by $!: setsid may fork, $! is then a dead parent; take the pid from "
+                  "the server itself"),
+    "HP10": ("W", "'VAR=x sudo cmd': sudo's env_reset drops VAR; write 'sudo VAR=x cmd'"),
+    "HP11": ("W", "printf with a float format and no LC_NUMERIC=C / LC_ALL=C in the file: fails under a comma "
+                  "locale (pl_PL)"),
+    "HP12": ("N", "glob loop without nullglob or an existence guard: with no match the loop runs once on the "
+                  "literal pattern"),
+    "HP13": ("W", "'((x++))' as a statement under 'set -e': evaluates to 0 the first time and aborts; "
+                  "append '|| true' or use x=$((x+1))"),
+    "HP14": ("W", "'local a=... b=$a': bash >= 5.3 expands every word before assigning; split into two statements"),
+    "HP15": ("W", "pkill -f / 'while pgrep -f' matches any command line that mentions the pattern, your own shell "
+                  "included; use a recorded pid or pgrep -x"),
+    "HP16": ("N", "pgrep -f matches any command line that mentions the pattern (editors, your own check)"),
+    "HP17": ("N", "'sed -i ... || die' verifies nothing: sed exits 0 when nothing matched; grep for the result"),
+    "HP18": ("N", "'umount ... 2>/dev/null || true': a busy mount is skipped without a word"),
+    "HP19": ("W", "'ls ... 2>&1 | grep': the error message names the file too, a missing file still matches; "
+                  "use [[ -e ]]"),
+    "HP20": ("W", "'jq ... | xargs' strips quotes from the values; use jq -r"),
+    "HP21": ("W", "'docker rm $(docker ps -aq)' without --filter removes every container on the host"),
+    "HP22": ("W", "a test is the last command of a $(...) inside an assignment: false test = failed assignment "
+                  "= silent exit under 'set -e'; use if/else"),
+    "HP23": ("W", "'( set -e; ... ) || ...': -e is ignored inside a list that is tested; chain the steps with &&"),
+    "HP24": ("W", "'... | python3 - <<EOF': the heredoc is python's stdin, the piped data is never read"),
+    "HP25": ("W", "blkid value used without an empty check within the next lines: an empty UUID ends up in "
+                  "fstab or the kernel command line"),
+    "HP26": ("W", "'systemctl stop ... || true' before rm -rf: the daemon may still be writing; fail hard on the stop"),
+    "HP27": ("W", "Secure Boot enrolment (efi-updatevar) with a soft failure: must abort on error"),
+    "HP28": ("W", "sqlite3 write with stderr sent to /dev/null: a failed write goes unnoticed"),
+    "HP29": ("N", "trap on HUP around a foreground command: bash defers the trap until the command returns"),
+    "HP30": ("N", "EXIT trap with no INT/TERM trap: Ctrl-C kills the child and the script goes on to the next step"),
+    "HP31": ("W", "optional grep inside an assignment pipeline under 'set -e' + pipefail: no match = silent exit; "
+                  "guard the grep: '{ grep ... || true; } | ...'"),
+    "HP32": ("N", "'shopt -s dotglob' never switched off again in this file"),
+}
+
+RE_HEREDOC = re.compile(r"<<-?\s*(?:\\?(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1)")
+RE_SUPPRESS = re.compile(r"#\s*bashpat:\s*ok(?:=([A-Z0-9,]+))?")
+RE_ASSIGN_SUBST = re.compile(r"(?:^|[\s;(])(?:local\s+|declare\s+(?:-\w+\s+)*|readonly\s+|export\s+)?"
+                             r"[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=\"?\$\(")
+RE_GUARDED_HEAD = re.compile(r"^\s*(?:if|elif|while|until|!)\b")
+SMALL_WRITERS = re.compile(r"(?:^\s*|[;&(]\s*|\b(?:then|do|if|elif|while|until|else)\s+|!\s*)(?:echo|printf)\b[^;&]*$|<<<[^;&]*$")
+SUDO_KEPT = re.compile(r"^(?:LANG|LANGUAGE|LC_\w+|TERM|DISPLAY|SUDO_\w+|TZ|COLORS|XAUTHORITY)$")
+
+
+@dataclass
+class Line:
+    no: int          # first physical line of the logical line
+    raw: str         # logical line as written (continuations joined)
+    code: str        # same, with comments and single-quoted contents blanked
+
+
+@dataclass
+class Script:
+    path: str
+    lines: list[Line] = field(default_factory=list)
+    suppress: dict[int, set[str] | None] = field(default_factory=dict)   # line -> codes (None = all)
+    lost_sync: int = 0
+    text: str = ""
+
+
+def lex(path: str, text: str) -> Script:
+    """Split into logical lines; blank out comments, single-quoted strings and heredoc bodies."""
+    sc = Script(path, text=text)
+    phys = text.split("\n")
+    i, n = 0, len(phys)
+    quote = ""            # "'" or '"' when a string stays open across lines
+    quote_start = 0
+    while i < n:
+        start = i + 1
+        raw_parts: list[str] = []
+        code_parts: list[str] = []
+        heredocs: list[tuple[str, bool]] = []
+        while True:
+            s = phys[i]
+            m = RE_SUPPRESS.search(s)
+            if m:
+                codes = set(m.group(1).split(",")) if m.group(1) else None
+                target = i + 1 if s.split("#", 1)[0].strip() else i + 2   # own line -> applies to the next one
+                sc.suppress[target] = codes
+                if target == i + 1:
+                    sc.suppress[start] = codes
+            out: list[str] = []
+            j, ln = 0, len(s)
+            while j < ln:
+                c = s[j]
+                if quote == "'":
+                    if c == "'":
+                        quote = ""
+                        out.append(c)
+                    else:
+                        out.append(" ")
+                elif quote == '"':
+                    if c == "\\" and j + 1 < ln:
+                        out.append(s[j:j + 2])
+                        j += 1
+                    else:
+                        if c == '"':
+                            quote = ""
+                        out.append(c)
+                elif c == "\\" and j + 1 < ln:
+                    out.append(s[j:j + 2])
+                    j += 1
+                elif c == "'":
+                    if j > 0 and s[j - 1] == "$":            # $'...' : backslash escapes apply
+                        k = j + 1
+                        while k < ln and s[k] != "'":
+                            k += 2 if s[k] == "\\" else 1
+                        out.append(s[j:k + 1])
+                        j = k
+                    else:
+                        quote, quote_start = "'", i + 1
+                        out.append(c)
+                elif c == '"':
+                    quote, quote_start = '"', i + 1
+                    out.append(c)
+                elif c == "#" and (j == 0 or s[j - 1] in " \t;(&|") and not (j > 0 and s[j - 1] == "$"):
+                    break                                     # comment to end of line
+                else:
+                    out.append(c)
+                j += 1
+            code = "".join(out)
+            if not quote:
+                for hm in RE_HEREDOC.finditer(code):
+                    if code[max(0, hm.start() - 1):hm.start()] == "<":      # <<< here-string
+                        continue
+                    heredocs.append((hm.group(2), "<<-" in hm.group(0)))
+            raw_parts.append(s)
+            code_parts.append(code)
+            i += 1
+            cont = (not quote and code.endswith("\\")) or bool(quote)
+            if not cont or i >= n:
+                break
+        sc.lines.append(Line(start, "\n".join(raw_parts), " ".join(p.rstrip("\\") for p in code_parts)))
+        for delim, strip in heredocs:                         # skip heredoc bodies
+            while i < n:
+                body = phys[i].lstrip("\t") if strip else phys[i]
+                i += 1
+                if body == delim:
+                    break
+    if quote:
+        sc.lost_sync = quote_start
+    return sc
+
+
+def find(sc: Script, strict: bool) -> list[tuple[int, str]]:
+    out: list[tuple[int, str]] = []
+    text = sc.text
+    code_all = "\n".join(ln.code for ln in sc.lines)
+    errexit = strict or bool(re.search(r"^\s*set\s+-[a-zA-Z]*e|^\s*set\s+-o\s+errexit", code_all, re.M))
+    pipefail = strict or "pipefail" in code_all
+    has_mkfs = bool(re.search(r"\bmkfs(\.\w+)?\b", code_all))
+    c_numeric = bool(re.search(r"\bLC_(?:NUMERIC|ALL)=[\"']?C\b", text))
+    nullglob = bool(re.search(r"shopt\s+-s\s+[\w ]*nullglob", code_all))
+    has_exit_trap = False
+    has_sig_trap = False
+    exit_trap_line = 0
+    lines = sc.lines
+
+    def add(no: int, code: str) -> None:
+        out.append((no, code))
+
+    def nxt(idx: int) -> str:
+        """Next logical line that has code on it."""
+        for ln in lines[idx + 1:]:
+            if ln.code.strip():
+                return ln.code.strip()
+        return ""
+
+    for idx, ln in enumerate(lines):
+        c = ln.code
+        st = c.strip()
+        if not st:
+            continue
+        guarded = bool(RE_GUARDED_HEAD.match(c))
+        has_or = "||" in c
+
+        if pipefail:
+            for gm in re.finditer(r"\|\s*(?:command\s+)?[ef]?grep\s+(?:-\w+\s+)*-\w*q", c):
+                if c[gm.start() - 1:gm.start()] != "|" and not SMALL_WRITERS.search(c[:gm.start()]):
+                    add(ln.no, "HP01")
+                    break
+            early = re.search(r"\|\s*(?:head\b|sed\s+(?:-\w+\s+)*['\"]?\d*q\b)", c)
+            early_awk = re.search(r"\|\s*awk\b", c) and re.search(r"\bexit\b", ln.raw) and "awk" in ln.raw
+            if (early or early_awk) and RE_ASSIGN_SUBST.search(c) and not has_or and not guarded:
+                m2 = early or re.search(r"\|\s*awk\b", c)
+                assert m2 is not None
+                if not SMALL_WRITERS.search(c[:m2.start()]):
+                    add(ln.no, "HP02")
+
+        if re.match(r"^(?:\[\[ .*\]\]|\[ .* \])\s*&&(?!\s*\[)\s*[^|&]+;?$", st) and nxt(idx) == "}":
+            add(ln.no, "HP03")
+        m = re.search(r"\{\s*(?:[^;{}]*;\s*)*(\[\[ [^;]*\]\]|\[ [^;]* \])\s*&&(?!\s*\[)\s*[^|&;]+;\s*\}\s*$", st)
+        if m and re.match(r"^(?:function\s+)?[\w:.-]+\s*\(\)", st):
+            add(ln.no, "HP03")
+
+        if re.search(r"\bgrep\s+(?:-\w+\s+)*-\w*c\b[^|]*\|\|\s*echo\s+\"?0", c):
+            add(ln.no, "HP05")
+        elif (errexit and not has_or and not guarded
+              and re.search(r"=\"?\$\(\s*(?:\w+\s+)?[ef]?grep\s+(?:-\w+\s+)*-\w*c\b[^|]*\)\"?\s*(?:;|$)", c)):
+            add(ln.no, "HP04")
+
+        if re.search(r"IFS=\$'\\t'\s+read\b", c):
+            add(ln.no, "HP06")
+
+        if has_mkfs:
+            m = re.match(r"^(?:sudo\s+(?:-\w+\s+)*)?mount\s+(.*)$", st)
+            if m and not re.search(r"(?:^|\s)(?:-t\b|--types|-a\b|--bind|--rbind|--move|--make-|-o\s*\S*(?:bind|remount|loop)"
+                                   r"|-\w*[lVh]\b|--help)", m.group(1)) and len(m.group(1).split()) >= 2 and "[@]" not in m.group(1):
+                add(ln.no, "HP07")
+
+        if re.match(r"^cd\s+[^;&|]+&&.*[^&|]&$", st):
+            add(ln.no, "HP08")
+        if re.search(r"(?:^|[;&|]\s*)setsid\b.*[^&|]&\s*$", st):
+            window = " ".join(x.code for x in lines[idx:idx + 4])
+            if "$!" in window:
+                add(ln.no, "HP09")
+
+        m = re.match(r"^((?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+)sudo\b", st)
+        if m:
+            names = [a.split("=", 1)[0] for a in m.group(1).split()]
+            if any(not SUDO_KEPT.match(a) for a in names):
+                add(ln.no, "HP10")
+
+        if not c_numeric and "awk" not in c:
+            m = re.search(r"(?:^|[;&|(]\s*|\bthen\s+|\bdo\s+|\$\(\s*)printf\s+(?:-v\s+\S+\s+)?(['\"])", c)
+            if m:
+                fmt = ln.raw[ln.raw.find("printf"):]
+                q = re.search(r"printf\s+(?:-v\s+\S+\s+)?(['\"])(.*?)\1", fmt, re.S)
+                if q and re.search(r"%[-+ 0#]*\d*(?:\.\d+)?[feEgG]", q.group(2)):
+                    add(ln.no, "HP11")
+
+        m = re.match(r"^for\s+(\w+)\s+in\s+(.+?);?\s*(?:do\b.*)?$", st)
+        if m and not nullglob and re.search(r"(?<![\\$])[*?](?![(\"'}])", re.sub(r"\"[^\"]*\"|\$\{[^}]*\}", "Q", m.group(2))):
+            var = m.group(1)
+            window = " ".join(x.code for x in lines[idx:idx + 4])
+            if not re.search(r"-[edfrsLxbcp]\s+\"?\$\{?" + re.escape(var) + r"\b|compgen\s+-G", window):
+                add(ln.no, "HP12")
+
+        if errexit and re.match(r"^\(\(\s*[A-Za-z_]\w*(?:\[[^\]]*\])?\s*(?:\+\+|--)\s*\)\);?$", st):
+            add(ln.no, "HP13")
+
+        m = re.match(r"^(?:local|declare|typeset)\s+((?:[^;&|\"']|\"(?:\\.|[^\"])*\"|'[^']*')*)", st)
+        if m:
+            seen: list[str] = []
+            for word in re.findall(r"(?:[^\s\"']+|\"(?:\\.|[^\"])*\"|'[^']*')+", m.group(1)):
+                if "=" in word and not word.startswith("-"):
+                    name, val = word.split("=", 1)
+                    if any(re.search(r"\$\{?" + re.escape(p) + r"\b", val) for p in seen):
+                        add(ln.no, "HP14")
+                        break
+                    seen.append(name)
+
+        if re.search(r"\bpkill\s+(?:-\w+\s+)*-\w*f\b", c) or re.search(r"\b(?:while|until)\s+!?\s*pgrep\s+(?:-\w+\s+)*-\w*f\b", c):
+            add(ln.no, "HP15")
+        elif re.search(r"\bpgrep\s+(?:-\w+\s+)*-\w*f\b", c):
+            add(ln.no, "HP16")
+
+        if re.search(r"\bsed\s+(?:-\w+\s+)*-\w*i\b[^|]*\|\|\s*(?:die|exit|return)\b", c):
+            add(ln.no, "HP17")
+        if re.search(r"\bumount\b[^|;]*2>\s*/dev/null\s*\|\|\s*(?:true|:)", c):
+            add(ln.no, "HP18")
+        if re.search(r"\bls\b[^|;]*2>&1\s*\|\s*(?:\w+\s+)?[ef]?grep\b", c):
+            add(ln.no, "HP19")
+        if re.search(r"\bjq\b(?!\s+(?:-\w+\s+)*-\w*r)[^|]*\|\s*xargs\s*(?:\)|$)", c):
+            add(ln.no, "HP20")
+        if re.search(r"\bdocker\s+rm\b[^;]*\$\(\s*docker\s+ps\s+(?:-\w+\s*)*\)", c) and "--filter" not in c:
+            add(ln.no, "HP21")
+
+        if errexit and not has_or and not guarded and re.search(
+                r"=\"?[^\s;]*\$\(\s*(?:\[\[ [^)]*\]\]|\[ [^)]* \])\s*&&\s*[^|)]*\)", c):
+            add(ln.no, "HP22")
+        if re.search(r"\(\s*set\s+-\w*e\w*\s*;", c):
+            tail = " ".join(x.code for x in lines[idx:idx + 30])
+            depth = 0
+            for k, ch in enumerate(tail[tail.find("("):]):
+                depth += ch == "("
+                depth -= ch == ")"
+                if depth == 0:
+                    rest = tail[tail.find("(") + k + 1:].lstrip()
+                    if rest.startswith("||") or rest.startswith("&&"):
+                        add(ln.no, "HP23")
+                    break
+        if re.search(r"\|\s*python3?\s+(?:-\w+\s+)*-\s*(?:\S+\s+)*<<[^<]", c):
+            add(ln.no, "HP24")
+
+        m = re.search(r"\b([A-Za-z_]\w*)=\"?\$\(\s*(?:sudo\s+)?blkid\b[^)]*-s\s+(?:PART)?UUID", c)
+        if m:
+            var = re.escape(m.group(1))
+            window = " ".join(x.code for x in lines[idx:idx + 6])
+            if not re.search(r"-[nz]\s+\"?\$\{?" + var + r"\b|\$\{" + var + r":\?|\|\|\s*(?:die|exit|return)", window):
+                add(ln.no, "HP25")
+
+        if re.search(r"\bsystemctl\s+(?:--\w+\s+)*stop\b[^;]*\|\|\s*(?:true|:)", c):
+            window = " ".join(x.code for x in lines[idx + 1:idx + 8])
+            if re.search(r"\brm\s+(?:-\w+\s+)*-\w*r", window):
+                add(ln.no, "HP26")
+        if re.search(r"\befi-updatevar\b[^;]*\|\|\s*(?:true|:|warn|echo)\b", c):
+            add(ln.no, "HP27")
+        if (re.search(r"\bsqlite3\b", c) and "2>/dev/null" in c.replace("2> /dev/null", "2>/dev/null")
+                and re.search(r"\b(?:UPDATE|INSERT|DELETE|REPLACE)\b", ln.raw) and not has_or and not guarded):
+            add(ln.no, "HP28")
+
+        m = re.match(r"^trap\s+(.*)$", st)
+        if m:
+            sigs = m.group(1).split()[-4:]
+            if any(s in ("HUP", "SIGHUP", "1") for s in sigs) and not re.match(r"^trap\s+(?:-|''|\"\")\s", st):
+                add(ln.no, "HP29")
+            if any(s in ("EXIT", "0") for s in sigs):
+                has_exit_trap, exit_trap_line = True, exit_trap_line or ln.no
+            if any(s in ("INT", "TERM", "SIGINT", "SIGTERM", "2", "15") for s in sigs):
+                has_sig_trap = True
+
+        if errexit and pipefail and not has_or and not guarded and re.search(
+                r"=\"?\$\(\s*(?:\w+=\S+\s+)*[ef]?grep\b(?!\s+(?:-\w+\s+)*-\w*c\b)[^|)]*\|[^|]", c):
+            add(ln.no, "HP31")
+
+    if has_exit_trap and not has_sig_trap:
+        add(exit_trap_line, "HP30")
+    m3 = re.search(r"shopt\s+-s\s+[\w ]*dotglob", code_all)
+    if m3 and not re.search(r"shopt\s+-u\s+[\w ]*dotglob", code_all):
+        for ln in lines:
+            if re.search(r"shopt\s+-s\s+[\w ]*dotglob", ln.code):
+                add(ln.no, "HP32")
+                break
+    if sc.lost_sync:
+        add(sc.lost_sync, "HP00")
+    return out
+
+
+# (rule, must fire, snippet); every snippet is checked as if under 'set -euo pipefail'
+CASES: list[tuple[str, bool, str]] = [
+    ("HP01", True, "if journalctl -b | grep -q err; then :; fi"),
+    ("HP01", False, 'if echo "$x" | grep -q err; then :; fi'),
+    ("HP01", False, "grep -q err <<< \"$x\" || true"),
+    ("HP02", True, "first=$(ls /etc | head -1)"),
+    ("HP02", True, "id=$(pactl list | awk '/x/ { print $1; exit }')"),
+    ("HP02", False, "first=$(ls /etc | head -1) || true"),
+    ("HP02", False, 'first=$(echo "$list" | tr " " "\\n" | head -1)'),
+    ("HP03", True, "f() {\n    do_work\n    [[ -n $pin ]] && set_pin\n}"),
+    ("HP03", True, "f() { [[ -n $pin ]] && set_pin; }"),
+    ("HP03", False, "f() {\n    [[ -n $pin ]] && set_pin\n    return 0\n}"),
+    ("HP03", False, "is_ok() { [[ -n $a ]] && [[ -n $b ]]; }"),
+    ("HP04", True, 'n=$(grep -c zzz "$f")'),
+    ("HP04", False, 'n=$(grep -c zzz "$f") || n=0'),
+    ("HP05", True, 'n=$(grep -c zzz "$f" || echo 0)'),
+    ("HP06", True, "IFS=$'\\t' read -r a b c <<< \"$row\""),
+    ("HP06", False, "IFS='|' read -r a b c <<< \"$row\""),
+    ("HP07", True, 'mkfs.ext4 "$dev"\nmount "$dev" /mnt/x'),
+    ("HP07", False, 'mkfs.ext4 "$dev"\nmount -t ext4 "$dev" /mnt/x'),
+    ("HP07", False, 'mount "$dev" /mnt/x'),
+    ("HP08", True, "cd /tmp && sleep 100 &"),
+    ("HP08", False, "( cd /tmp && exec sleep 100 ) &"),
+    ("HP09", True, "setsid nohup server &\npid=$!"),
+    ("HP09", False, "nohup server &\npid=$!"),
+    ("HP10", True, "XARM_PROFILE=x sudo xarm tune"),
+    ("HP10", False, "sudo XARM_PROFILE=x xarm tune"),
+    ("HP10", False, "LC_ALL=C sudo fdisk -l"),
+    ("HP11", True, "printf '%.1f\\n' \"$x\""),
+    ("HP11", False, "export LC_NUMERIC=C\nprintf '%.1f\\n' \"$x\""),
+    ("HP11", False, "awk '{ printf \"%.1f\", $1 }' f"),
+    ("HP12", True, 'for f in /etc/x.d/*.conf; do cat "$f"; done'),
+    ("HP12", False, 'for f in /etc/x.d/*.conf; do\n    [[ -e $f ]] || continue\n    cat "$f"\ndone'),
+    ("HP13", True, "((count++))"),
+    ("HP13", False, "((count++)) || true"),
+    ("HP14", True, 'local a="$1" b="$a/x"'),
+    ("HP14", False, 'local a="$1"; a="${a%/}"'),
+    ("HP14", False, 'local a="$1"\nlocal b="$a/x"'),
+    ("HP15", True, 'pkill -f "my server"'),
+    ("HP15", True, "while pgrep -f q-other.sh; do sleep 5; done"),
+    ("HP15", False, "pkill -x llama-server"),
+    ("HP16", True, 'pgrep -f "my server"'),
+    ("HP17", True, "sed -i 's/a/b/' f || die failed"),
+    ("HP18", True, 'umount "$t" 2>/dev/null || true'),
+    ("HP19", True, 'ls "$f" 2>&1 | grep -c NAME'),
+    ("HP20", True, "tok=$(jq .Key f | xargs)"),
+    ("HP20", False, "tok=$(jq -r .Key f)"),
+    ("HP21", True, "docker rm -f $(docker ps -aq)"),
+    ("HP21", False, "docker rm -f $(docker ps -aq --filter ancestor=img)"),
+    ("HP22", True, 'P="${DISK}$([[ $DISK == *[0-9] ]] && echo p)1"'),
+    ("HP22", False, 'P="${DISK}$([[ $DISK == *[0-9] ]] && echo p || true)1"'),
+    ("HP23", True, "( set -e; cp -a a/. b/; rm -rf a ) || die failed"),
+    ("HP23", False, "( set -e; cp -a a/. b/; rm -rf a )"),
+    ("HP24", True, "names | python3 - <<'PY'\nimport sys\nPY"),
+    ("HP24", False, "python3 - \"$f\" <<'PY'\nimport sys\nPY"),
+    ("HP25", True, 'uuid=$(blkid -o value -s UUID "$dev")\necho "UUID=$uuid / ext4" >> fstab'),
+    ("HP25", False, 'uuid=$(blkid -o value -s UUID "$dev")\n[[ -n $uuid ]] || die "no uuid"'),
+    ("HP26", True, "systemctl stop svc || true\nrm -rf /var/lib/svc"),
+    ("HP26", False, "systemctl stop svc || die stop\nrm -rf /var/lib/svc"),
+    ("HP27", True, "efi-updatevar -f PK.auth PK || warn failed"),
+    ("HP27", False, "efi-updatevar -f PK.auth PK || die failed"),
+    ("HP28", True, 'sqlite3 "$db" "UPDATE t SET a=1" 2>/dev/null'),
+    ("HP28", False, 'sqlite3 "$db" "UPDATE t SET a=1" || die db'),
+    ("HP29", True, 'trap "cleanup; exit 129" HUP'),
+    ("HP30", True, "trap cleanup EXIT"),
+    ("HP30", False, "trap cleanup EXIT\ntrap 'cleanup; exit 130' INT"),
+    ("HP31", True, "x=$(grep -m1 '^key=' <<< \"$body\" | cut -d= -f2-)"),
+    ("HP31", False, "x=$({ grep -m1 '^key=' <<< \"$body\" || true; } | cut -d= -f2-)"),
+    ("HP32", True, "shopt -s dotglob\nmv a/* b/"),
+    ("HP32", False, "shopt -s dotglob\nmv a/* b/\nshopt -u dotglob"),
+    ("HP00", True, "echo 'unterminated"),
+    ("HP01", False, "# a | grep -q b in a comment\necho 'a | grep -q b'"),
+    ("HP01", False, "cat <<EOF\nps | grep -q x\nEOF"),
+    ("HP01", False, "ps | grep -q x   # bashpat: ok"),
+    ("HP01", False, "# bashpat: ok=HP01\nps | grep -q x"),
+]
+
+
+def selftest() -> int:
+    bad = 0
+    for code, want, snippet in CASES:
+        sc = lex("case", snippet)
+        got = any(c == code and not (n in sc.suppress and (sc.suppress[n] is None or c in (sc.suppress[n] or set())))
+                  for n, c in find(sc, strict=True))
+        if got != want:
+            bad += 1
+            print(f"FAIL {code} expected {'a hit' if want else 'no hit'}: {snippet!r}")
+    print(f"bashpat selftest: {len(CASES)} cases, {bad} failed")
+    return 1 if bad else 0
+
+
+def main(argv: list[str]) -> int:
+    show_all = strict = quiet = False
+    exclude: set[str] = set()
+    files: list[str] = []
+    it = iter(argv)
+    for a in it:
+        if a in ("-h", "--help"):
+            print(HELP, end="")
+            return 0
+        if a in ("-l", "--list"):
+            for code, (lvl, msg) in RULES.items():
+                print(f"{code} [{lvl}] {msg}")
+            return 0
+        if a == "--selftest":
+            return selftest()
+        if a in ("-a", "--all"):
+            show_all = True
+        elif a in ("-s", "--strict"):
+            strict = True
+        elif a in ("-q", "--quiet"):
+            quiet = True
+        elif a in ("-e", "--exclude"):
+            exclude |= set(next(it, "").split(","))
+        elif a.startswith("-") and a != "-":
+            print(f"bashpat: unknown option {a}", file=sys.stderr)
+            return 2
+        else:
+            files.append(a)
+    if not files:
+        print(HELP, end="")
+        return 2
+    warns = notes = 0
+    rc = 0
+    for path in files:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError as e:
+            print(f"bashpat: {path}: {e.strerror}", file=sys.stderr)
+            rc = 2
+            continue
+        if "bashpat: skip-file" in "\n".join(text.split("\n", 10)[:10]):
+            continue
+        sc = lex(path, text)
+        for no, code in sorted(set(find(sc, strict))):
+            if code in exclude:
+                continue
+            if no in sc.suppress:
+                sup = sc.suppress[no]
+                if sup is None or code in sup:
+                    continue
+            lvl, msg = RULES[code]
+            if lvl == "N":
+                notes += 1
+                if not show_all:
+                    continue
+            else:
+                warns += 1
+            print(f"{path}:{no}: {code} [{lvl}] {msg}")
+    if not quiet:
+        hidden = "" if show_all or not notes else " (-a shows them)"
+        print(f"bashpat: {len(files)} file(s), {warns} warning(s), {notes} note(s){hidden}", file=sys.stderr)
+    return rc or (1 if warns else 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

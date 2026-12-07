@@ -398,7 +398,8 @@ drop_held() {
     for a in $1; do
         keep=1
         for p in $2; do
-            # shellcheck disable=SC2053 — glob match against the hold pattern is intended
+            # glob match against the hold pattern is intended
+            # shellcheck disable=SC2053
             [[ ${a} == ${p} ]] && { keep=0; break; }
         done
         (( keep )) && out+=("${a}")
@@ -422,7 +423,8 @@ stale_rebuild() {
     fi
     [[ ${root%/} == "/usr/${PROF_TUPLE}" ]] || rootarg=(--root="${root}" --root-deps=rdeps)
     info "${root}: rebuilding stale :=-consumers: ${atoms}"
-    # shellcheck disable=SC2086 — word splitting of the atom list is intended
+    # word splitting of the atom list is intended
+    # shellcheck disable=SC2086
     "${PROF_TUPLE}-emerge" "${rootarg[@]}" --oneshot --usepkg=n --buildpkg --keep-going \
         --with-bdeps=n --ignore-built-slot-operator-deps=y --exclude "${holds}" ${atoms}
 }
@@ -470,7 +472,8 @@ perl_align() {
     # /var/tmp, not /tmp: xarm chroot
     # bind-mounts the host's /tmp over the root's.
     local native
-    # shellcheck disable=SC2016 — expanded inside the chroot, not here
+    # expanded inside the chroot, not here
+    # shellcheck disable=SC2016
     native='N=/var/tmp/xp-native; mkdir -p $N/etc && rm -rf $N/etc/portage && cp -a /etc/portage $N/etc/ && sed -i -E '"'"'/^[[:space:]]*(ROOT|SYSROOT|CBUILD|PORTAGE_TMPDIR)=/d; s#\$\{ROOT\}#/#g'"'"' $N/etc/portage/make.conf && echo PORTAGE_TMPDIR=/var/tmp >> $N/etc/portage/make.conf && ln -sfn "$(readlink -f /etc/portage/make.profile)" $N/etc/portage/make.profile'
     XARM_CHROOT_ROOT="${root}" "$(xarm_bin)" chroot \
         "${native} && PORTAGE_CONFIGROOT=/var/tmp/xp-native emerge --ignore-default-opts --oneshot --usepkg=n --keep-going ${perl_atom} ${atoms}"
@@ -510,7 +513,8 @@ sysroot_perl_prune() {
     mkdir -p /var/tmp/xarm
     printf '%s\n' ${atoms} > "/var/tmp/xarm/perl-prune.$(date +%F_%H%M%S).log"
     info "removed list logged to /var/tmp/xarm/perl-prune.<timestamp>.log"
-    # shellcheck disable=SC2086 — word splitting of the atom list is intended
+    # word splitting of the atom list is intended
+    # shellcheck disable=SC2086
     "${PROF_TUPLE}-emerge" --unmerge ${atoms}
 }
 
@@ -632,7 +636,8 @@ sysroot-prep)
         info "Profile ${PROF} sets no PROF_SYSROOT_PKGS — nothing to pre-seed"
     else
         info "Pre-seeding sysroot: ${PROF_SYSROOT_PKGS}"
-        # shellcheck disable=SC2086 — word splitting of the package list is intended
+        # word splitting of the package list is intended
+        # shellcheck disable=SC2086
         # not 'timed': timed ends in exit, which skipped the qca-fix below for
         # every profile that sets PROF_SYSROOT_PKGS (found 2026-10-11)
         time "$(xarm_bin)" emerge --oneshot -q ${PROF_SYSROOT_PKGS} ||
@@ -654,7 +659,8 @@ pkgs)
     [[ -d ${root}/var/db/pkg ]] || die "No portage ROOT at ${root} (no var/db/pkg) — run: sudo xp ${PROF} build"
     rootgcc_guard "${root}"
     info "Installing into ${root}: ${PROF_PKGS}"
-    # shellcheck disable=SC2086 — word splitting of the package list is intended
+    # word splitting of the package list is intended
+    # shellcheck disable=SC2086
     timed "${PROF_TUPLE}-emerge" --root="${root}" --root-deps=rdeps \
         --usepkg --buildpkg --oneshot -q ${PROF_PKGS}
     ;;
@@ -688,7 +694,8 @@ update)
     # recorded subslots would have done (2026-10-09).
     a_args=(-uDN --with-bdeps=n --keep-going --usepkg --buildpkg --ignore-built-slot-operator-deps=y
             --exclude "${xa}" @world)
-    # shellcheck disable=SC2206 — word splitting of the package list is intended
+    # word splitting of the package list is intended
+    # shellcheck disable=SC2206
     b_args=(--root="${root}" --root-deps=rdeps -uDN --with-bdeps=n --keep-going
             --usepkg --buildpkg --ignore-built-slot-operator-deps=y --exclude "${xb}" @world ${PROF_PKGS})
     # EMERGE_DEFAULT_OPTS="" everywhere: a host --update/--deep would leak in
@@ -697,7 +704,8 @@ update)
         info "Dry run — sysroot plan, then rootfs plan (the sysroot config is NOT retuned in a dry run)"
         info "sysroot stale :=-consumers: $(stale_consumers "/usr/${PROF_TUPLE}" | cut -f1 | sort -u | tr '\n' ' ')"
         info "rootfs stale :=-consumers: $(stale_consumers "${root}" | cut -f1 | sort -u | tr '\n' ' ')"
-        # shellcheck disable=SC2046 — word splitting of the atom lists is intended
+        # word splitting of the atom lists is intended
+        # shellcheck disable=SC2046
         "${PROF_TUPLE}-emerge" -p "${a_args[@]}" $(drop_held "$(stale_consumers "/usr/${PROF_TUPLE}" | cut -f1 | sort -u | tr '\n' ' ')" "${xa}") ||
             warn "sysroot plan did not resolve"
         # shellcheck disable=SC2046
@@ -747,7 +755,8 @@ update)
             die "sysroot perl prune failed — fix it, then rerun: sudo xp ${PROF} update"
         stale=$(drop_held "$(stale_consumers "/usr/${PROF_TUPLE}" | cut -f1 | sort -u | tr '\n' ' ')" "${xa}")
         stale_check
-        # shellcheck disable=SC2086 — word splitting of the atom list is intended
+        # word splitting of the atom list is intended
+        # shellcheck disable=SC2086
         "${PROF_TUPLE}-emerge" "${a_args[@]}" ${stale} &&
             stale_rebuild "/usr/${PROF_TUPLE}" "${xa}" ||
             die "sysroot update had failures (see above) — fix them, then rerun: sudo xp ${PROF} update"
@@ -762,7 +771,8 @@ update)
             die "rootfs perl alignment failed — fix it, then rerun: sudo xp ${PROF} update"
         stale=$(drop_held "$(stale_consumers "${root}" | cut -f1 | sort -u | tr '\n' ' ')" "${xb}")
         stale_check
-        # shellcheck disable=SC2086 — word splitting of the atom list is intended
+        # word splitting of the atom list is intended
+        # shellcheck disable=SC2086
         "${PROF_TUPLE}-emerge" "${b_args[@]}" ${stale} &&
             stale_rebuild "${root}" "${xb}"
     }

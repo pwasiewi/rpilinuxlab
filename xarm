@@ -406,7 +406,7 @@ cmd_setup() {
     need_xprofile
     command -v crossdev >/dev/null || die "Install first: emerge sys-devel/crossdev"
     [[ -x ${QEMU_BIN} ]] || die "No static ${QEMU_BIN} — emerge qemu with USE=static-user QEMU_USER_TARGETS=aarch64"
-    file "${QEMU_BIN}" | grep -q "statically linked" ||
+    file "${QEMU_BIN}" | grep "statically linked" >/dev/null ||
         warn "${QEMU_BIN} is NOT static — chroot will fail; rebuild qemu with USE=static-user"
 
     # 1. crossdev overlay
@@ -993,7 +993,7 @@ cmd_1by1() {
     local atom pkg n=0 ok=0 fell=0 bad=0 t0 dt
     for atom in "${atoms[@]}"; do
         n=$((n+1))
-        if cut -f1 "${done_log}" | grep -qxF "${atom}"; then
+        if cut -f1 "${done_log}" | grep -xF "${atom}" >/dev/null; then
             info "[${n}/${#atoms[@]}] ${atom} — already done, skipping"
             continue
         fi
@@ -1075,7 +1075,7 @@ cmd_distcc() {
     status)
         if pgrep -x distccd >/dev/null; then
             echo "distccd: running ($(pgrep -cx distccd) procs, port $(ss -tlnp 2>/dev/null | grep -oP '127\.0\.0\.1:\K[0-9]+(?=.*distccd)' | head -1))"
-            [[ -f ${DISTCCD_LOG} ]] && echo "jobs completed OK: $(grep -c COMPILE_OK "${DISTCCD_LOG}" 2>/dev/null || echo 0)"
+            [[ -f ${DISTCCD_LOG} ]] && echo "jobs completed OK: $(grep -c COMPILE_OK "${DISTCCD_LOG}" 2>/dev/null || true)"
         else
             echo "distccd: not running"
         fi

@@ -44,6 +44,9 @@ SCRIPTS=(
     # DRM gamma LUT — KWin has no wlr-gamma-control); needs only python3 +
     # kscreen-doctor from plasma-meta, no config (added 2026-10-12)
     dimicc
+    # house silent-failure patterns shellcheck does not report (python3 only);
+    # the images ship shellcheck and ruff, this is the third gate (added 2026-12-07)
+    bashpat
 )
 
 # --- live/tools-amd64: x86/UEFI chain + desktop tools absent on the Pi ------

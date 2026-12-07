@@ -144,7 +144,8 @@ cmd_build() {
     need_ib
     local pkgs="${EXTRA_PKGS} $*"
     local args=(PROFILE="${PROFILE}")
-    # shellcheck disable=SC2086 — package list is intentionally word-split
+    # package list is intentionally word-split
+    # shellcheck disable=SC2086
     if [[ -n ${pkgs// /} ]]; then args+=(PACKAGES="${pkgs}"); fi
     if [[ -d ${FILES_DIR} ]]; then args+=(FILES="${FILES_DIR}"); fi
     info "make image ${args[*]}"

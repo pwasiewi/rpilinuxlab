@@ -181,7 +181,7 @@ vm_controllers() {
 }
 ctl_kind() {   # controller type → sata|nvme|ide|virtio|scsi|sas|usb
     case ${1,,} in intelahci) echo sata;; nvme) echo nvme;; piix*|ich6) echo ide;; virtio) echo virtio;;
-        lsilogic*|buslogic) echo scsi;; lsilogicsas) echo sas;; usb) echo usb;; *) echo "${1,,}";; esac
+        lsilogicsas) echo sas;; lsilogic*|buslogic) echo scsi;; usb) echo usb;; *) echo "${1,,}";; esac
 }
 # controller name for a kind (sata/nvme/...) in the cached VMINFO, empty if absent
 ctl_by_kind() {
@@ -311,7 +311,18 @@ cmd_rm() {
     echo "VM $vm ($(vm_get VMState)) in $(dirname "$(vm_get CfgFile)")"; vm_media | awk -F'|' '{print "  "$4}'
     confirm "Delete VM '$vm'$( (( keep )) && echo " (keeping disk files)" || echo " and its disks")?"
     vm_running "$vm" && { vbm controlvm "$vm" poweroff; sleep 2; }
+    local vdir; vdir=$(dirname "$(vm_get CfgFile)")
     if (( keep )); then vbm unregistervm "$vm"; else vbm unregistervm "$vm" --delete; fi
+    (( keep || DRY )) && return 0
+    # 'unregistervm --delete' leaves the unattended aux ISO (Unattended-*-aux-iso.viso) registered
+    # and the generated Unattended-* files on disk: release and remove them too.
+    local f; for f in "$vdir"/Unattended-*-aux-iso.viso; do
+        [[ -e $f ]] && { vbm closemedium dvd "$f" || warn "could not close $f"; }
+    done
+    if [[ -d $vdir ]]; then
+        rm -f -- "$vdir"/Unattended-* "$vdir"/vboxctl-debian_postinstall.sh
+        rmdir -- "$vdir" 2>/dev/null || warn "left behind (not empty): $vdir"
+    fi
 }
 cmd_clone() {
     local vm=${1:-} new=${2:-}; [[ -n $vm && -n $new ]] || die "clone <vm> <new> [--linked]"
@@ -455,11 +466,17 @@ ga_iso() {
     [[ -f $GA_ISO_SYSTEM ]] && { echo "$GA_ISO_SYSTEM"; return; }
     local ver; ver=$(VBoxManage --version | sed -E 's/r.*//; s/_.*//')
     local f="$GA_ISO_CACHE/VBoxGuestAdditions_$ver.iso"
-    [[ -f $f ]] || { mkdir -p "$GA_ISO_CACHE"; log "downloading VBoxGuestAdditions_$ver.iso"
-        curl -fL --progress-bar -o "$f.part" "https://download.virtualbox.org/virtualbox/$ver/VBoxGuestAdditions_$ver.iso" && mv "$f.part" "$f" || die "download failed (emerge app-emulation/virtualbox-additions gives $GA_ISO_SYSTEM)"; }
+    # stdout is the path (callers capture it): progress and messages go to stderr
+    if [[ ! -f $f ]]; then
+        mkdir -p "$GA_ISO_CACHE" || die "cannot create $GA_ISO_CACHE"
+        log "downloading VBoxGuestAdditions_$ver.iso" >&2
+        curl -fL --progress-bar -o "$f.part" "https://download.virtualbox.org/virtualbox/$ver/VBoxGuestAdditions_$ver.iso" >&2 \
+            || { rm -f "$f.part"; die "download failed (emerge app-emulation/virtualbox-additions gives $GA_ISO_SYSTEM)"; }
+        mv "$f.part" "$f" || die "cannot move $f.part into place"
+    fi
     echo "$f"
 }
-cmd_ga() { local vm=${1:-}; [[ -n $vm ]] || die "ga <vm>"; cmd_iso attach "$vm" "$(ga_iso)"; log "Guest Additions ISO attached; in the guest: mount /dev/sr0 /mnt && sh /mnt/VBoxLinuxAdditions.run"; }
+cmd_ga() { local vm=${1:-} ga; [[ -n $vm ]] || die "ga <vm>"; ga=$(ga_iso) || exit 1; cmd_iso attach "$vm" "$ga"; log "Guest Additions ISO attached; in the guest: mount /dev/sr0 /mnt && sh /mnt/VBoxLinuxAdditions.run"; }
 
 # ── hardware: network ─────────────────────────────────────────────────────────
 net_list() {
@@ -683,7 +700,11 @@ hostname   = $name.local
 locale     = en_US
 timezone   = Europe/Warsaw
 additions  = on                  # install Guest Additions during the unattended run
-#post_install = apt-get install -y openssh-server
+#post_install = chroot /target apt-get install -y openssh-server   # Debian: runs in d-i; in-target is refused there
+#packages     = minimal          # --package-selection-adjustment (Debian: standard + ssh, no desktop)
+#country      = PL               # default: the part of locale after '_'
+#script_template = FILE          # override VirtualBox's preseed/kickstart template
+#postinstall_template = FILE     # Debian default: patched copy of debian_postinstall.sh (LD_LIBRARY_PATH hang)
 #image_index  = 6                # Windows: "Image #N" from vboxctl spec detect
 #product_key  = XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
 # ── packer / vagrant
@@ -745,6 +766,28 @@ cmd_spec() {
 }
 
 # ── create a VM from a spec ───────────────────────────────────────────────────
+# VirtualBox's debian_postinstall.sh (7.2.18) re-execs itself as "${MY_TARGET}/bin/bash" with
+# LD_LIBRARY_PATH=/target/lib... . The kernel resolves bash's PT_INTERP /lib64/ld-linux-x86-64.so.2
+# in the INSTALLER root (the target's is an absolute symlink), so target bash runs on the installer's
+# ld.so with the target's libc. Once the install pulled a newer libc6 from the mirror (12.2 DVD:
+# 2.36-9+deb12u3 vs target deb12u14), bash spins at 100% CPU on its first fork ('date -R'):
+# "Running preseed..." forever. Fix: exec target bash through the TARGET's ld.so, then drop
+# LD_LIBRARY_PATH so installer (busybox) children use their own libc.
+debian_postinstall_fix() {   # SRC DST
+    awk '
+      !done && index($0, "exec \"${MY_TARGET}/bin/bash\" \"$0\" \"$@\"") {
+        ind = $0; sub(/exec.*/, "", ind)
+        print ind "# vboxctl: run target bash on the target ld.so (installer ld.so + newer target libc hangs)"
+        print ind "for MY_LDSO in \"${MY_TARGET}/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\" \"${MY_TARGET}/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\"; do"
+        print ind "    if [ -f \"${MY_LDSO}\" ]; then exec \"${MY_LDSO}\" --library-path \"${LD_LIBRARY_PATH}\" \"${MY_TARGET}/bin/bash\" \"$0\" \"$@\"; fi"
+        print ind "done"
+        print; seen = 1; next }
+      { print }
+      seen && !done && /^fi$/ { print "# vboxctl: installer children must not load the target libs"; print "unset LD_LIBRARY_PATH"; done = 1 }
+    ' "$1" >"$2" || die "cannot write $2"
+    grep -qx 'unset LD_LIBRARY_PATH' "$2" && grep -q 'exec "${MY_LDSO}"' "$2" \
+        || die "$1: relaunch block not found, cannot patch (VirtualBox template changed?)"
+}
 cmd_create() {
     local specn=${1:-}; [[ -n $specn ]] || die "create <spec> [--name N] [--start|--gui] [--install] [--folder DIR]"; shift
     spec_load "$specn"
@@ -756,6 +799,12 @@ cmd_create() {
     if (( install )); then
         [[ -n $iso ]] || die "--install needs iso = in the spec"
         [[ $(sp unattended no) == yes || $(sp unattended) == on ]] || die "spec says unattended = $(sp unattended no): VirtualBox cannot drive this installer (vboxctl spec detect $iso); use --gui and install by hand, or vboxctl packer"
+        # VirtualBox (7.2.18 verified) rewrites only isolinux/{isolinux,txt}.cfg for Debian: under EFI the
+        # ISO boots GRUB, which waits at its menu forever and never sees preseed/file= -> force BIOS.
+        if [[ $fam == debian && $(sp firmware bios) == efi ]]; then
+            warn "unattended Debian install only works with BIOS firmware (VirtualBox patches isolinux, not GRUB): using firmware = bios instead of efi"
+            SPEC[firmware]=bios
+        fi
     fi
     log "creating $name ($ostype) cpus=$(sp cpus 2) ram=$(sp ram 2G) disks=${#SPEC_DISKS[@]} nics=${#SPEC_NICS[@]}"
     local -a base=(--name "$name" --ostype "$ostype" --register); [[ -n $folder ]] && base+=(--basefolder "$folder")
@@ -802,12 +851,21 @@ cmd_create() {
     if (( install )); then
         local -a u=(--iso="$iso" --user="$(sp user user)" --user-password="$(sp password changeme)" --hostname="$(sp hostname "$name.local")"
                     --locale="$(sp locale en_US)" --time-zone="$(sp timezone Europe/Warsaw)")
-        [[ $(sp additions on) == on ]] && u+=(--install-additions --additions-iso="$(ga_iso)") || u+=(--no-install-additions)
+        if [[ $(sp additions on) == on ]]; then local ga; ga=$(ga_iso) || exit 1; u+=(--install-additions --additions-iso="$ga"); else u+=(--no-install-additions); fi
         [[ -n $(sp post_install) ]] && u+=(--post-install-command="$(sp post_install)")
         [[ -n $(sp extra_kernel) ]] && u+=(--extra-install-kernel-parameters="$(sp extra_kernel)")
         [[ -n $(sp product_key) ]] && u+=(--key="$(sp product_key)")
         [[ -n $(sp image_index) ]] && u+=(--image-index="$(sp image_index)")
         [[ $fam == windows ]] && u+=(--admin-password="$(sp password changeme)")
+        # VirtualBox guesses the country from the locale badly (en_US -> "CT"): pass it explicitly
+        local loc=$(sp locale en_US); u+=(--country="$(sp country "${loc#*_}")")
+        [[ -n $(sp packages) ]] && u+=(--package-selection-adjustment="$(sp packages)")
+        [[ -n $(sp script_template) ]] && u+=(--script-template="$(sp script_template)")
+        local pit=$(sp postinstall_template) sys=/usr/share/virtualbox/UnattendedTemplates/debian_postinstall.sh
+        if [[ -z $pit && $fam == debian && -f $sys ]]; then
+            pit="$dir/vboxctl-debian_postinstall.sh"; (( DRY )) || debian_postinstall_fix "$sys" "$pit"
+        fi
+        [[ -n $pit ]] && u+=(--post-install-template="$pit")
         u+=(--start-vm="${start:-headless}")
         log "unattended install of $ostype into $name (user $(sp user user)); watch with: vboxctl start $name --gui"
         vbm unattended install "$name" "${u[@]}"

@@ -33,6 +33,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.request
 from datetime import date
@@ -391,7 +392,7 @@ def cmd_bump(args):
     src = pkgdir / f"{pkg}-{top}.ebuild"
     new.write_text(src.read_text())
     print(f"copied {src.name} -> {new.name}")
-    if os.system(f"ebuild {new} manifest") != 0:
+    if subprocess.run(["ebuild", str(new), "manifest"], check=False).returncode != 0:
         die("Manifest failed — fix SRC_URI (or fetch) and re-run "
             f"`ebuild {new} manifest`")
     print(f"""Manifest OK. Next:

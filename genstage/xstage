@@ -1067,7 +1067,8 @@ cmd_verify() {
     # one mount process: a deferred Ctrl-C can no longer land between the
     # bind and the propagation change (2026-11-08, see live_chroot_umount)
     mount --rbind --make-rslave /dev "${vdir}/dev"
-    # shellcheck disable=SC2064 — expand ${vdir} now, not at trap time
+    # expand ${vdir} now, not at trap time
+    # shellcheck disable=SC2064
     local _vdir_umount="mount --make-rprivate '${vdir}/dev' 2>/dev/null; umount -R '${vdir}/dev' 2>/dev/null || true; umount '${vdir}/proc' 2>/dev/null || true"
     trap "${_vdir_umount}" EXIT
     trap "${_vdir_umount}; exit 130" INT
@@ -1139,7 +1140,8 @@ live_pkg_list() {
                 ' "${catalogue}"
             done
         fi
-        # shellcheck disable=SC2086 — word splitting of the package list is intended
+        # word splitting of the package list is intended
+        # shellcheck disable=SC2086
         [[ -n ${LIVE_PKGS} ]] && printf '%s\n' ${LIVE_PKGS}
     } | awk 'NF && !seen[$0]++'
 }
@@ -1247,7 +1249,8 @@ live_ccache_mount() {
 live_chroot() {  # live_chroot <label>  (script on stdin)
     local label="$1"
     [[ -x ${LIVE_ROOT}/bin/bash ]] || die "No rootfs — run: sudo $0 ${TGT:-amd64} unpack"
-    # shellcheck disable=SC2064 — expand ${LIVE_ROOT} now, not at trap time
+    # expand ${LIVE_ROOT} now, not at trap time
+    # shellcheck disable=SC2064
     # INT/TERM must EXIT, not merely unmount. Bash defers a trap until the
     # foreground command returns, so a Ctrl-C during a long step first killed
     # the running emerge and then ran a handler that only unmounted and let
@@ -3665,7 +3668,8 @@ cmd_live_clean_world() {
 cmd_live_enter() {
     need_root
     [[ -x ${LIVE_ROOT}/bin/bash ]] || die "No rootfs — run: sudo $0 ${TGT:-amd64} unpack"
-    # shellcheck disable=SC2064 — expand ${LIVE_ROOT} now, not at trap time
+    # expand ${LIVE_ROOT} now, not at trap time
+    # shellcheck disable=SC2064
     # (armed before the first mount, INT/TERM exit — same reasons as live_chroot)
     live_chroot_mounted "${LIVE_ROOT}"
     # No HUP trap on purpose: bash defers a trap until the foreground command
@@ -3750,7 +3754,8 @@ cmd_tiny_build() {
     else
         info "Gentoo base userland: ${TINY_BASE_PKGS//$'\n'/ }"
         # INSTALL_MASK keeps the Buildroot spirit: no docs/locales on the target
-        # shellcheck disable=SC2086 — word splitting of the package list is intended
+        # word splitting of the package list is intended
+        # shellcheck disable=SC2086
         INSTALL_MASK="/usr/share/man /usr/share/doc /usr/share/info /usr/share/locale" \
         "${CROSS_EMERGE}" --root="${TINY_ROOT}" --root-deps=rdeps \
             --usepkg --buildpkg --oneshot -q ${TINY_BASE_PKGS}
@@ -3759,7 +3764,8 @@ cmd_tiny_build() {
     fi
     if [[ -n ${TINY_PKGS} ]]; then
         info "Extra packages: ${TINY_PKGS}"
-        # shellcheck disable=SC2086 — word splitting of the package list is intended
+        # word splitting of the package list is intended
+        # shellcheck disable=SC2086
         "${CROSS_EMERGE}" --root="${TINY_ROOT}" --root-deps=rdeps \
             --usepkg --buildpkg --oneshot -q ${TINY_PKGS}
     fi
@@ -4250,7 +4256,8 @@ tiny_make_image() {  # tiny_make_image <rpi400|rpi3|zero2w>
     loop=$(losetup -Pf --show "${TINY_IMG}")
     udevadm settle 2>/dev/null || true
     [[ -b ${loop}p1 && -b ${loop}p2 ]] || die "partition nodes ${loop}p1/p2 did not appear"
-    # shellcheck disable=SC2064 — expand ${loop} now, it's gone at trap time
+    # expand ${loop} now, it's gone at trap time
+    # shellcheck disable=SC2064
     trap "tiny_img_umount; losetup -d ${loop} 2>/dev/null || true" EXIT
     trap "tiny_img_umount; losetup -d ${loop} 2>/dev/null || true; exit 130" INT
     trap "tiny_img_umount; losetup -d ${loop} 2>/dev/null || true; exit 143" TERM

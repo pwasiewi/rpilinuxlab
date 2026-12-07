@@ -1833,3 +1833,4 @@ dev-python/snowflake-connector-python
 sci-biology/bwa
 dev-util/claude-mem
 dev-lang/bun-bin
+dev-python/vulture
