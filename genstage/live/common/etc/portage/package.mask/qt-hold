@@ -43,3 +43,6 @@
 # qtwebengine switched to its own version line (6.140.0) built for the newer Qt; without this line every
 # run prints "updates have been skipped due to a dependency conflict" for it.
 >=dev-qt/qtwebengine-6.12
+# 2026-12-10: pyside-6.12.1 (pins =qtbase-6.12.1*) arrived; while the Qt hold stands, every run spent a
+# backtrack on it. The lift condition above is now met - remove this file as a whole, never this line alone.
+>=dev-python/pyside-6.12

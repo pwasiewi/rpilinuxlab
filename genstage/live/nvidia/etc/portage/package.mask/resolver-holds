@@ -41,3 +41,9 @@
 # <sci-ml/huggingface_hub-2, and ::stuff carries huggingface_hub-2.3.0.
 # Lift when a datasets accepts huggingface_hub 2.
 >=sci-ml/huggingface_hub-2
+# 2026-12-10: hold sci-ml/transformers at the installed 5.24.1 (what the host ML stack runs). Its ebuild left
+# ::stuff; 5.25.0+ need >=huggingface_hub-2.4.0 (held above), and the resolver's fallback, a downgrade to
+# ::gentoo's 5.23.0, collides with the installed tokenizers-0.23.3-r91 (single target vs python_targets).
+# Both lines go together with the hub hold, at the host ML bump.
+>=sci-ml/transformers-5.25
+<sci-ml/transformers-5.24.1

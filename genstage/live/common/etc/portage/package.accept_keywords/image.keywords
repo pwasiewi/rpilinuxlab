@@ -158,6 +158,8 @@ dev-python/shamir-mnemonic
 dev-python/slip10
 dev-python/construct-classes
 dev-python/hidapi
+# 2026-12-10: dev-python/hidapi-0.16.0 needs >=dev-libs/hidapi-0.16.0 (~amd64)
+dev-libs/hidapi
 dev-python/libusb1
 
 # nvidiahard: the operator's own fork of the Plasma shader wallpaper (::pwr,
@@ -250,3 +252,5 @@ dev-python/qemu-qmp
 # >=sys-libs/libhx-5.5:=, and libhx 5.4/5.5 are ~amd64 only (5.3 stable). The
 # host still runs pam_mount-2.22 + libhx-5.3, so its list never named libhx.
 sys-libs/libhx
+# 2026-12-10: dev-tex/biber-2.23::stuff (pulled by biblatex-3.23) needs >=dev-perl/Text-BibTeX-1.0.0::stuff (~amd64)
+dev-perl/Text-BibTeX
