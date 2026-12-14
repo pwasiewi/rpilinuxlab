@@ -3,18 +3,30 @@
 # Emerge wrapper shorthand for common Portage operations.
 # Distributed under the GNU Public License version 2
 
-usage() {
+help() {
     cat <<EOF
 $0 [h:Help] [u:Update] [U:UpdateNewDeps] [q:Quiet] [a:Ask|p:Print]
    [b:Binary] [x:RescueBinary] [t:Tree] [f:Fetch] [n:noDeps] [c:Remove]
    [w:World|s:System|e:reCompile] [m:Sync|r:CleanAll|d:Config|k:Kernel]
 
+Source or binary:
+  without b    compile: --usepkg=n is added, so the --usepkg in EMERGE_DEFAULT_OPTS is switched off
+               and no binary package is used (the build still writes its own into portage's PKGDIR)
+  with b       binaries first: PKGDIR=<pool> emerge --usepkg --binpkg-respect-use=y --binpkg-changed-deps=y
+               --usepkg-exclude "<kernel-module packages>" --buildpkg-exclude "<the same>" --backtrack=50
+  <pool>       E_PKGDIR from the environment, else from /etc/e.conf (E_CONF=FILE overrides the path);
+               unset = portage's own PKGDIR, which is right inside an image chroot (the pool is bound
+               there) and on a machine without an image pool. On nvhard /etc/e.conf names the pool of
+               its own image lineage. E_USEPKG_EXCLUDE replaces the kernel-module list the same way.
+               A package owning /lib/modules is bound to one kernel BUILD: never take it as a binary.
+
 Examples:
-  e a w        -> emerge -vaNDu @world
+  e a w        -> emerge -vaNDu --usepkg=n @world
+  e b a w      -> PKGDIR=<pool> emerge -vaNDu --usepkg ... @world
   e U w        -> emerge -vuND @world  (explicit -uND, no ask)
   e m          -> emaint -A sync && eix-update
   e a s        -> emerge -vaNDu @system
-  e a libreoffice nodejs  -> emerge -va libreoffice nodejs
+  e a libreoffice nodejs  -> emerge -va --usepkg=n libreoffice nodejs
   e x a sys-fs/lvm2       -> FEATURES="-sandbox -usersandbox -network-sandbox -pid-sandbox -mount-sandbox" emerge -vaK --binpkg-respect-use=n --nodeps sys-fs/lvm2
   e k          -> genkernel all (with luks/lvm)
   e r          -> emerge --depclean -a #&& eclean-pkg && eclean-dist
@@ -22,8 +34,18 @@ Examples:
 EOF
 }
 
-[ "$#" -eq 0 ] && usage && dispatch-conf && exit 1
-[ "$1" = "h" ] || [ "$1" = "H" ] && usage && exit 0
+[ "$#" -eq 0 ] && help && dispatch-conf && exit 1
+case $1 in h|H|-h|--help) help; exit 0 ;; esac
+
+# Binary-package pool and the packages never taken as binaries. Environment beats the config file.
+_env_pkgdir=${E_PKGDIR-} _env_excl=${E_USEPKG_EXCLUDE-}
+E_CONF=${E_CONF:-/etc/e.conf}
+# shellcheck source=/dev/null
+[ -r "$E_CONF" ] && . "$E_CONF"
+[ -n "$_env_pkgdir" ] && E_PKGDIR=$_env_pkgdir
+[ -n "$_env_excl" ] && E_USEPKG_EXCLUDE=$_env_excl
+E_PKGDIR=${E_PKGDIR-}
+E_USEPKG_EXCLUDE=${E_USEPKG_EXCLUDE:-x11-drivers/nvidia-drivers sys-apps/openrazer app-emulation/virtualbox-modules app-admin/ryzen_smu app-misc/ddcci-driver-linux}
 
 RECOMP=""
 NODEPS=""
@@ -33,27 +55,37 @@ VERBOSE="-v"
 ASK=""
 TREE=""
 FETCH=""
-BINARY=""
+# default = compile: EMERGE_DEFAULT_OPTS carries --usepkg, and the last --usepkg on the line wins
+BINARY=(--usepkg=n)
+USE_POOL=0
 RESCUE_FEATURES=""
 # NOTE: --keep-going is already set in EMERGE_DEFAULT_OPTS in make.conf;
 # flag 'g' remains available as an explicit per-invocation override if needed.
 KEEP_GOING=""
 LINE=""
 
-run_emerge() {
-    if [ -n "$RESCUE_FEATURES" ]; then
-        FEATURES="$RESCUE_FEATURES" emerge "$@"
-    else
-        emerge "$@"
+# the environment assignments in front of emerge: the pool (b, x) and the rescue FEATURES (x)
+emerge_env() {
+    ENVV=()
+    if [ "$USE_POOL" = 1 ] && [ -n "$E_PKGDIR" ]; then
+        [ -d "$E_PKGDIR" ] || { echo "e: binary pool '$E_PKGDIR' is not a directory (E_PKGDIR, $E_CONF)" >&2; exit 1; }
+        ENVV+=("PKGDIR=$E_PKGDIR")
     fi
+    [ -n "$RESCUE_FEATURES" ] && ENVV+=("FEATURES=$RESCUE_FEATURES")
+    return 0
+}
+
+run_emerge() {
+    emerge_env
+    env "${ENVV[@]}" emerge "$@"
 }
 
 print_emerge() {
-    if [ -n "$RESCUE_FEATURES" ]; then
-        echo FEATURES="$RESCUE_FEATURES" emerge "$@"
-    else
-        echo emerge "$@"
-    fi
+    emerge_env
+    # %q so the quoted --usepkg-exclude list can be pasted back
+    printf '%q ' "${ENVV[@]}" emerge "$@"; echo
+    [ "$USE_POOL" = 1 ] && [ -z "$E_PKGDIR" ] && echo "e: no E_PKGDIR set ($E_CONF): binaries come from portage's own PKGDIR"
+    return 0
 }
 
 while [ "$1" ]; do
@@ -69,13 +101,16 @@ while [ "$1" ]; do
             REMOVE="-C"
             ;;
         b|B)
-            BINARY="-k"
+            USE_POOL=1
+            BINARY=(--usepkg --binpkg-respect-use=y --binpkg-changed-deps=y
+                    --usepkg-exclude "$E_USEPKG_EXCLUDE" --buildpkg-exclude "$E_USEPKG_EXCLUDE" --backtrack=50)
             ;;
         x|X)
             # Emergency binpkg install path for broken runtime libraries.
             # Ignores binpkg USE mismatch, requires an available binpkg, skips deps,
             # and disables Portage sandboxes that may call mount/cryptsetup.
-            BINARY="-K --binpkg-respect-use=n"
+            USE_POOL=1
+            BINARY=(-K --binpkg-respect-use=n)
             NODEPS="--nodeps"
             RESCUE_FEATURES="-sandbox -usersandbox -network-sandbox -pid-sandbox -mount-sandbox"
             ;;
@@ -119,21 +154,21 @@ while [ "$1" ]; do
             ;;
         w|W)
             if [ "$RECOMP" = "-e" ]; then
-                echo emerge $VERBOSE $ASK -e @world
-                time emerge $VERBOSE $ASK -e @world
+                echo emerge $VERBOSE $ASK -e --usepkg=n @world
+                time emerge $VERBOSE $ASK -e --usepkg=n @world
             else
-                print_emerge -uND $VERBOSE $ASK $BINARY $KEEP_GOING $TREE $FETCH $NODEPS @world
-                time run_emerge -uND $VERBOSE $ASK $BINARY $KEEP_GOING $TREE $FETCH $NODEPS @world
+                print_emerge -uND $VERBOSE $ASK "${BINARY[@]}" $KEEP_GOING $TREE $FETCH $NODEPS @world
+                time run_emerge -uND $VERBOSE $ASK "${BINARY[@]}" $KEEP_GOING $TREE $FETCH $NODEPS @world
             fi
             exit $?
             ;;
         s|S)
             if [ "$RECOMP" = "-e" ]; then
-                echo emerge $VERBOSE $ASK -e @system
-                time emerge $VERBOSE $ASK -e @system
+                echo emerge $VERBOSE $ASK -e --usepkg=n @system
+                time emerge $VERBOSE $ASK -e --usepkg=n @system
             else
-                print_emerge -uND $VERBOSE $ASK $BINARY $KEEP_GOING $TREE $FETCH $NODEPS @system
-                time run_emerge -uND $VERBOSE $ASK $BINARY $KEEP_GOING $TREE $FETCH $NODEPS @system
+                print_emerge -uND $VERBOSE $ASK "${BINARY[@]}" $KEEP_GOING $TREE $FETCH $NODEPS @system
+                time run_emerge -uND $VERBOSE $ASK "${BINARY[@]}" $KEEP_GOING $TREE $FETCH $NODEPS @system
             fi
             exit $?
             ;;
@@ -162,6 +197,6 @@ if [ "$REMOVE" = "-C" ]; then
     echo emerge $REMOVE $LINE
     time emerge $REMOVE $LINE
 else
-    print_emerge $UPDATE $VERBOSE $ASK $BINARY $KEEP_GOING $TREE $FETCH $NODEPS $LINE
-    time run_emerge $UPDATE $VERBOSE $ASK $BINARY $KEEP_GOING $TREE $FETCH $NODEPS $LINE
+    print_emerge $UPDATE $VERBOSE $ASK "${BINARY[@]}" $KEEP_GOING $TREE $FETCH $NODEPS $LINE
+    time run_emerge $UPDATE $VERBOSE $ASK "${BINARY[@]}" $KEEP_GOING $TREE $FETCH $NODEPS $LINE
 fi

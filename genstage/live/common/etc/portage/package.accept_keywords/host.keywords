@@ -227,6 +227,7 @@ app-text/libqxp
 app-text/libstaroffice
 app-text/nuspell
 app-text/pdfarranger
+app-text/pdfjam
 #app-text/podofo
 app-text/poppler
 app-text/poppler
@@ -854,6 +855,7 @@ dev-tex/bibtexu
 dev-tex/glossaries
 dev-tex/latex2pydata
 dev-tex/latex-beamer
+dev-tex/latexdiff
 dev-tex/latexmk
 dev-texlive/texlive-basic
 dev-texlive/texlive-bibtexextra
