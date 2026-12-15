@@ -1147,10 +1147,14 @@ live_pkg_list() {
 }
 
 # run a script inside the live rootfs; native amd64, so a plain chroot works
-# ccache is shared with the host on purpose: object files are keyed on the
-# compiler binary and the full command line, so the hardened toolchain in the
-# image and the host's non-hardened one never collide in the cache. The first
-# hardened build therefore misses everywhere; the payoff is on re-runs.
+# ccache may be shared with the host (PROF_LIVE_CCACHE_DIR): entries are keyed
+# on the compiler (size + mtime, nanoseconds included), the command line and
+# the locale (LANG, LC_ALL, LC_CTYPE, LC_MESSAGES), so differing toolchains
+# never collide in one cache. The same keying means host and image only HIT
+# each other's entries when all three agree: the same gcc binary with the same
+# mtime (a binpkg merge rounds it to whole seconds, a source merge does not),
+# and no LC_CTYPE=C.UTF-8 from the LC_ALL below - see the hook
+# live/common/etc/portage/bashrc.d/52-ccache-locale.sh and its marker file.
 # The host's DISTDIR, shared rather than re-downloaded. A fresh image resolves
 # to ~12 GB of source tarballs, most of which this host already has; the mount
 # is read-write so anything new lands in the host cache too. 'squash' already
