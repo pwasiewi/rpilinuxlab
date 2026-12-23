@@ -13,6 +13,7 @@
 >=kde-apps/akonadi-26.08.50
 >=kde-apps/akonadi-contacts-26.08.50
 >=kde-apps/ark-26.08.50
+>=kde-apps/dolphin-26.08.50
 >=kde-apps/dolphin-plugins-common-26.08.50
 >=kde-apps/filelight-26.08.50
 >=kde-apps/grantleetheme-26.08.50
