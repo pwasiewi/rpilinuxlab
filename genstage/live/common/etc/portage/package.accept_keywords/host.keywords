@@ -78,7 +78,6 @@ app-arch/lrzip
 app-arch/lz5
 app-arch/lzlib
 app-arch/lzma
-app-arch/lzma
 app-arch/lzop
 app-arch/p7zip
 app-arch/pbzip2
@@ -168,7 +167,6 @@ app-eselect/eselect-repository
 app-eselect/eselect-ruby
 #app-eselect/eselect-wine
 app-forensics/lynis
-app-forensics/lynis
 app-forensics/rkhunter
 app-misc/bb
 app-misc/ddccontrol
@@ -178,9 +176,7 @@ app-misc/ddcutil
 app-misc/dvtm
 app-misc/fastfetch
 app-misc/glow
-app-misc/glow
 app-misc/openrazer 
-app-misc/piper
 app-misc/piper
 app-misc/pipes-rs
 app-misc/polychromatic
@@ -196,7 +192,6 @@ app-portage/eix
 app-portage/epkg
 app-portage/euses
 app-portage/gemato
-app-portage/genlop
 app-portage/genlop
 app-portage/gentoolkit
 app-portage/gentoolkit-dev
@@ -230,7 +225,6 @@ app-text/pdfarranger
 app-text/pdfjam
 #app-text/podofo
 app-text/poppler
-app-text/poppler
 app-text/ps2pkm
 app-text/qpdf
 app-text/sigil
@@ -240,7 +234,6 @@ app-text/ttf2pk2
 dev-build/autoconf-archive
 dev-build/automake
 dev-build/automake-wrapper
-dev-build/cmake
 dev-build/cmake
 dev-build/kbuild
 dev-build/make
@@ -343,7 +336,6 @@ dev-libs/cutlass
 dev-libs/cxx-rust-cssparser
 dev-libs/cyrus-sasl
 dev-libs/dbus-glib
-dev-libs/dqlite
 dev-libs/dqlite
 dev-libs/elfutils
 dev-libs/freeocl
@@ -583,14 +575,9 @@ dev-python/openai
 dev-python/openai-harmony
 dev-python/opentelemetry-api
 dev-python/opentelemetry-exporter-otlp
-dev-python/opentelemetry-exporter-otlp
-dev-python/opentelemetry-exporter-otlp-proto-common
 dev-python/opentelemetry-exporter-otlp-proto-common
 dev-python/opentelemetry-exporter-otlp-proto-grpc
-dev-python/opentelemetry-exporter-otlp-proto-grpc
 dev-python/opentelemetry-exporter-otlp-proto-http
-dev-python/opentelemetry-exporter-otlp-proto-http
-dev-python/opentelemetry-proto
 dev-python/opentelemetry-proto
 dev-python/opentelemetry-sdk
 dev-python/opentelemetry-semantic-conventions
@@ -669,7 +656,6 @@ dev-python/s3transfer
 dev-python/scikit-build-core
 dev-python/scikit-learn
 dev-python/scipy
-dev-python/scipy
 dev-python/send2trash
 dev-python/service_identity
 dev-python/setuptools
@@ -732,8 +718,6 @@ dev-qt/qtcore
 #dev-qt/qtdbus
 dev-qt/qtdbus
 #dev-qt/qtdeclarative
-dev-qt/qtdeclarative
-dev-qt/qtdeclarative
 dev-qt/qtdeclarative
 #dev-qt/qtdiag
 dev-qt/qtdiag
@@ -934,7 +918,6 @@ dev-util/SPIRV-Tools
 dev-util/sqlfluff
 dev-util/umockdev
 dev-util/volk
-dev-util/volk
 dev-util/vulkan-headers
 dev-util/vulkan-tools
 dev-util/vulkan-utility-libraries
@@ -974,7 +957,6 @@ gui-libs/aquamarine
 gui-libs/egl
 gui-libs/eglexternalplatform
 gui-libs/egl-x11
-gui-libs/gtk
 gui-libs/gtk
 gui-libs/hyprland-guiutils
 gui-libs/hyprtoolkit
@@ -1018,17 +1000,13 @@ kde-frameworks/breeze-icons
 kde-frameworks/breeze-icons-rcc
 kde-frameworks/countryflags
 kde-frameworks/extra-cmake-modules
-kde-frameworks/extra-cmake-modules
 kde-frameworks/frameworkintegration
-kde-frameworks/kapidox
-kde-frameworks/kapidox
 kde-frameworks/kapidox
 kde-frameworks/karchive
 kde-frameworks/kauth
 kde-frameworks/kbookmarks
 kde-frameworks/kcalendarcore
 kde-frameworks/kcmutils
-kde-frameworks/kcodecs
 kde-frameworks/kcodecs
 kde-frameworks/kcolorscheme
 kde-frameworks/kcompletion
@@ -1056,7 +1034,6 @@ kde-frameworks/kglobalaccel
 kde-frameworks/kguiaddons
 kde-frameworks/kholidays
 kde-frameworks/khtml
-kde-frameworks/ki18n
 kde-frameworks/ki18n
 kde-frameworks/kiconthemes
 kde-frameworks/kidletime
@@ -1127,13 +1104,11 @@ kde-plasma/kde-gtk-config
 kde-plasma/kdeplasma-addons
 kde-plasma/kdesu-gui
 kde-plasma/keditfiletype
-kde-plasma/keditfiletype
 kde-plasma/kgamma
 kde-plasma/kglobalacceld
 kde-plasma/khotkeys
 kde-plasma/kinfocenter
 kde-plasma/kmenuedit
-kde-plasma/knighttime
 kde-plasma/knighttime
 kde-plasma/kpipewire
 kde-plasma/krdp
@@ -1149,7 +1124,6 @@ kde-plasma/kwayland-integration
 kde-plasma/kwayland-server
 kde-plasma/kwin
 kde-plasma/kwin-x11
-kde-plasma/kwin-x11
 kde-plasma/kwrited
 kde-plasma/layer-shell-qt
 kde-plasma/libkscreen
@@ -1157,9 +1131,6 @@ kde-plasma/libksysguard
 kde-plasma/libkworkspace
 kde-plasma/libplasma
 kde-plasma/milou
-kde-plasma/ocean-sound-theme
-kde-plasma/ocean-sound-theme
-kde-plasma/ocean-sound-theme
 kde-plasma/ocean-sound-theme
 kde-plasma/oxygen
 kde-plasma/oxygen-sounds
@@ -1172,7 +1143,6 @@ kde-plasma/plasma-desktop
 kde-plasma/plasma-disks
 kde-plasma/plasma-firewall
 kde-plasma/plasma-integration
-kde-plasma/plasma-login-manager
 kde-plasma/plasma-login-manager
 kde-plasma/plasma-login-sessions
 kde-plasma/plasma-meta
@@ -1246,7 +1216,6 @@ media-libs/ilmbase
 media-libs/imgui
 media-libs/implot
 media-libs/kcolorpicker
-media-libs/kcolorpicker
 media-libs/kimageannotator
 media-libs/leptonica
 media-libs/libbluray
@@ -1260,7 +1229,6 @@ media-libs/libopenaptx
 media-libs/libopenshot
 media-libs/libopenshot-audio
 #media-libs/libsdl2
-media-libs/libsdl3
 media-libs/libsdl3
 media-libs/libtgvoip
 media-libs/libva
@@ -1319,7 +1287,6 @@ net-analyzer/arp-scan
 net-analyzer/iftop
 net-analyzer/netsniff-ng
 net-analyzer/nmap
-net-analyzer/nmap
 net-analyzer/suricata
 net-analyzer/vnstat
 net-analyzer/wireshark
@@ -1334,7 +1301,6 @@ net-fs/samba
 net-im/nheko
 net-im/signal-desktop-bin
 net-im/skypeforlinux
-net-im/slack
 net-im/slack
 net-im/teams
 net-im/teams-bin
@@ -1357,7 +1323,6 @@ net-libs/libslirp
 net-libs/mbedtls
 net-libs/nacl
 net-libs/neon
-net-libs/nghttp2
 net-libs/nghttp2
 #net-libs/nodejs
 net-libs/rpcsvc-proto
@@ -1407,8 +1372,6 @@ net-vpn/networkmanager-fortisslvpn
 net-vpn/networkmanager-l2tp
 net-vpn/networkmanager-sstp
 net-vpn/networkmanager-strongswan
-net-vpn/networkmanager-strongswan
-net-vpn/networkmanager-strongswan
 net-vpn/networkmanager-wireguard
 net-vpn/openfortivpn
 net-vpn/protonvpn-cli
@@ -1423,7 +1386,6 @@ net-wireless/gqrx
 net-wireless/gr-osmosdr
 net-wireless/horst
 net-wireless/hsphfpd 
-net-wireless/kismet
 net-wireless/kismet
 net-wireless/rtl_433
 net-wireless/rtl8812au_aircrack-ng
@@ -1476,8 +1438,6 @@ sci-ml/fastflowlm
 sci-ml/FP16
 sci-ml/gloo
 sci-ml/hf_xet
-sci-ml/hf_xet
-sci-ml/huggingface_hub
 sci-ml/huggingface_hub
 sci-ml/lemonade
 sci-ml/ollama
@@ -1489,7 +1449,6 @@ sci-ml/tensorpipe
 sci-ml/tokenizers
 sci-ml/torchaudio
 sci-ml/torchvision
-sci-ml/transformers
 sci-ml/transformers
 sec-policy/apparmor-profiles
 sys-apps/apparmor
@@ -1576,7 +1535,6 @@ sys-devel/m4
 sys-devel/prelink
 sys-firmware/amdgpu-pro-ucode
 sys-firmware/b43-firmware
-sys-firmware/b43-firmware
 sys-firmware/edk2-ovmf
 sys-firmware/intel-microcode
 sys-firmware/ipxe
@@ -1594,7 +1552,6 @@ sys-fs/fuse-common
 #sys-fs/lvm2
 sys-fs/lxcfs
 sys-fs/reiserfsprogs
-sys-fs/xfsprogs
 sys-fs/xfsprogs
 sys-fs/zfs
 sys-fs/zfs-kmod
@@ -1739,10 +1696,8 @@ x11-drivers/amdgpu-pro
 x11-drivers/ati-drivers
 x11-drivers/nvidia-drivers
 x11-drivers/nvidia-userspace
-x11-drivers/nvidia-userspace
 x11-drivers/xf86-input-evdev
 x11-drivers/xf86-input-synaptics
-x11-drivers/xf86-video-amdgpu
 x11-drivers/xf86-video-amdgpu
 x11-drivers/xf86-video-ati
 x11-drivers/xf86-video-intel
@@ -1770,7 +1725,6 @@ x11-misc/lightdm
 x11-misc/picom-jonaburg
 x11-misc/primus 
 x11-misc/read-edid
-gui-apps/sddm
 gui-apps/sddm
 x11-misc/virtualgl
 x11-misc/x11vnc
