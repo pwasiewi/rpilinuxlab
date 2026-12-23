@@ -51,11 +51,8 @@ app-misc/ddcutil::gentoo
 # carries the same ebuild with a refreshed Manifest (2026-08-24).
 =dev-python/cuda-pathfinder-1.7.0::stuff
 
-# net-libs/webkit-gtk 2.54.0 (-r411 :4.1, -r601 :6) is stable (seen 2026-10-03); every hard
-# image has 2.52.6 in both slots and binpkgs of it. Each bump is a multi-hour
-# rebuild of two slots that nothing in the images asks for. Hold on 2.52.x; lift
-# deliberately (security release) together with a binpkg build.
->=net-libs/webkit-gtk-2.54
+# net-libs/webkit-gtk hold on 2.52.x lifted 2026-12-21: ::gentoo masked <2.54.0 for CVEs (2026-12-03),
+# 2.54.3 is stable. Both slots (4.1, 6) follow the stable tree again.
 
 # ::stuff splits httpx2 2.13.1 into httpx2 + httpcore2 without a blocker against the
 # combined ::gentoo httpx2 (which ships the httpcore2 module itself): pkgs merged

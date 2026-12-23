@@ -1,0 +1,63 @@
+#!/bin/sh
+# ccache-compiler-id COMPILER - fingerprint of a compiler for ccache's compiler_check.
+#
+# Set in <cache>/ccache.conf:
+#   compiler_check = /etc/portage/ccache-compiler-id %compiler%
+# ccache runs this for every compile and hashes the output into the cache key.
+#
+# Why not the built-in checks:
+#   mtime    size + mtime in nanoseconds. The same gcc merged from source and from a binary
+#            package differs in the sub-second part, so the host and the image trees that share
+#            one cache directory silently stop sharing entries.
+#   content  the bytes of the DRIVER only. A revision that patches the compiler proper (cc1plus)
+#            and leaves the driver byte-identical would go unnoticed and old objects be served.
+# This prints the sha256 of the driver and of the programs that generate the code:
+#   gcc      driver, cc1, cc1plus, lto1 (as the driver itself locates them)
+#   clang    the real binary, libclang-cpp and libLLVM from the same prefix
+# No paths are printed, so two roots with byte-identical compilers get the same key.
+#
+# Speed: a sha256 over ~150 MB per compile would cost more than a small C file, so each file's
+# hash is remembered in ${CCACHE_DIR}/compiler-id/, keyed by device, inode, size and mtime (ns).
+# A replaced file has another key; a memo that cannot be written is simply not used.
+set -u
+LC_ALL=C; export LC_ALL   # stat prints the memo key with the locale's decimal mark otherwise
+[ $# -eq 1 ] || { echo "usage: ccache-compiler-id COMPILER" >&2; exit 2; }
+drv=$(readlink -f -- "$1") && [ -f "$drv" ] || { echo "ccache-compiler-id: no such compiler: $1" >&2; exit 1; }
+memo=${CCACHE_DIR:+$CCACHE_DIR/compiler-id}
+
+fp() {  # FILE - sha256 of FILE, from the memo when its identity is unchanged
+	f=$(readlink -f -- "$1") && [ -f "$f" ] || return 1
+	if [ -n "$memo" ]; then
+		key=$(stat -c '%d_%i_%s_%.9Y' -- "$f") || return 1
+		if [ -s "$memo/$key" ]; then cat "$memo/$key"; return 0; fi
+	fi
+	h=$(sha256sum < "$f") || return 1
+	h=${h%% *}
+	if [ -n "$memo" ] && { [ -d "$memo" ] || mkdir -p "$memo" 2>/dev/null; }; then
+		t=$memo/.tmp.$$
+		{ echo "$h" > "$t" && mv -f "$t" "$memo/$key"; } 2>/dev/null || rm -f "$t" 2>/dev/null
+	fi
+	echo "$h"
+}
+
+echo "driver $(fp "$drv")" || exit 1
+case ${drv##*/} in
+*clang*)
+	pre=${drv%/bin/*}
+	for lib in "$pre"/lib*/libclang-cpp.so.[0-9]* "$pre"/lib*/libLLVM.so.[0-9]* "$pre"/lib*/libLLVM-[0-9]*.so; do
+		[ -f "$lib" ] || continue
+		h=$(fp "$lib") || exit 1
+		echo "${lib##*/} $h"
+	done
+	;;
+*)
+	for prog in cc1 cc1plus lto1; do
+		p=$("$drv" -print-prog-name=$prog 2>/dev/null) || continue
+		case $p in /*) ;; *) continue ;; esac   # a bare name back = this driver has no such program
+		[ -f "$p" ] || continue
+		h=$(fp "$p") || exit 1
+		echo "$prog $h"
+	done
+	;;
+esac
+exit 0

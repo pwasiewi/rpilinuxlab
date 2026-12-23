@@ -17,7 +17,11 @@
 # LC_CTYPE is dropped only when it is C.UTF-8 and the LANG locale is generated
 # in this root with the same charset, so the build then runs under the locale
 # the host uses and nothing falls back to "C".
+# Never in the depend phase: portage sources the ebuild for metadata there and the
+# `locale` call ends that phase with exit 1, which masks every ebuild without a
+# metadata cache entry as "corruption" (meteorjson::stuff in nvidiahard, 2026-12-22).
 CcacheLocale() {
+	[[ ${EBUILD_PHASE-} != depend ]] || return 0
 	[[ -n ${CCACHE_DIR-} && -e ${CCACHE_DIR}/host-locale ]] || return 0
 	[[ ${LC_CTYPE-} == C.UTF-8 && -z ${LC_ALL-} && -n ${LANG-} ]] || return 0
 	[[ ${LANG} != C.UTF-8 ]] || return 0

@@ -1,0 +1,6 @@
+# 2026-12-21: ::gentoo masks <net-libs/webkit-gtk-2.54.0 (CVEs, 2026-12-03), and the version range also
+# catches the ::pwr slot 4 fork (2.48.3, soup2) that Cisco Secure Client's acwebhelper links
+# (libwebkit2gtk-4.0.so.37; slots 4.1 and 6 do not substitute). Without this the world entry
+# 'net-libs/webkit-gtk:4' is "masked or does not exist" and its rebuild for a new libjxl subslot
+# is impossible. Drop when Secure Client stops needing slot 4.
+=net-libs/webkit-gtk-2.48.3*::pwr

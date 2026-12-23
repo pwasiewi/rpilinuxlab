@@ -1,0 +1,16 @@
+vulkan-headers 1.4.370 dropped VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME (extension disabled in the
+registry); existing portability implementations still expose it. Same change as upstream FFmpeg
+commit 8538c6528448, which ::gentoo carries for 9.1 as ffmpeg-9.1-vulkan-1.4.370.patch.
+Drop when ::gentoo ships it for the 8.1 series.
+
+--- a/libavutil/hwcontext_vulkan.c	2026-12-21 19:58:16.061473143 +0100
++++ b/libavutil/hwcontext_vulkan.c	2026-12-21 19:58:16.065473175 +0100
+@@ -679,7 +679,7 @@
+ 
+ static const VulkanOptExtension optional_device_exts[] = {
+     /* Misc or required by other extensions */
+-    { VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME,               FF_VK_EXT_PORTABILITY_SUBSET     },
++    { "VK_KHR_portability_subset",                            FF_VK_EXT_PORTABILITY_SUBSET     },
+     { VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME,                  FF_VK_EXT_PUSH_DESCRIPTOR        },
+     { VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME,              FF_VK_EXT_DEVICE_DRM             },
+     { VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME,              FF_VK_EXT_ATOMIC_FLOAT           },

@@ -1,0 +1,16 @@
+CMake 4.5 no longer accepts an if() whose operand expands to nothing:
+  if given arguments: "(" "NOT" "_linked_into" ")" "OR" "(" "WTF" "STREQUAL" ")" ... Unknown arguments specified
+_linked_into is empty for a framework that is linked into nothing; quote both operands.
+(::pwr slot 4 fork only; seen 2026-12-21 with dev-build/cmake-4.5.2.)
+
+--- a/Source/cmake/WebKitMacros.cmake	2026-12-21 20:23:08.323434919 +0100
++++ b/Source/cmake/WebKitMacros.cmake	2026-12-21 20:23:08.329434971 +0100
+@@ -308,7 +308,7 @@
+         get_property(_linked_into GLOBAL PROPERTY ${framework}_LINKED_INTO)
+ 
+         # See if the target is linking a framework that the specified framework is already linked into
+-        if ((NOT _linked_into) OR (${framework} STREQUAL ${_linked_into}) OR (NOT ${_linked_into} IN_LIST ${_target}_FRAMEWORKS))
++        if ((NOT _linked_into) OR ("${framework}" STREQUAL "${_linked_into}") OR (NOT "${_linked_into}" IN_LIST ${_target}_FRAMEWORKS))
+             list(APPEND ${_target}_PRIVATE_LIBRARIES WebKit::${framework})
+ 
+             # The WebKit:: alias targets do not propagate OBJECT libraries so the

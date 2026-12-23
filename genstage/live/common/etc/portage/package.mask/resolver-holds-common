@@ -1,0 +1,11 @@
+# Resolver holds every hard image needs (the nvidia layer and the host keep the longer 'resolver-holds').
+# Each entry is an update an INSTALLED package forbids; every line names its lift trigger.
+# 2026-12-21: dev-libs/libgit2 2.0.0 (~amd64, keyworded) can never be taken:
+# dev-util/cargo-c-0.10.16 pins =libgit2-1.9* and sys-apps/bat-0.26.1-r1 requires <libgit2-1.10.
+# Each world run also rebuilt kde-plasma/kup for the subslot change that never happens.
+# Lift when a cargo-c accepts libgit2 2 (bat 0.27.0 no longer links libgit2).
+>=dev-libs/libgit2-2
+
+# 2026-12-21: app-forensics/yara 4.6.0 is blocked by dev-python/yara-python-4.5.5 (=yara-4.5*),
+# the newest yara-python in ::gentoo. Lift when a yara-python 4.6 arrives.
+>=app-forensics/yara-4.6
