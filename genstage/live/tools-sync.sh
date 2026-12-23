@@ -1,6 +1,5 @@
 #!/bin/bash
-# Mirrors the public install toolchain from ~/Claude/bin (also published in
-# the gentools repo) into two overlay layers that profiles ship in
+# Mirrors the public install toolchain from ~/Claude/bin into two overlay layers that profiles ship in
 # /usr/local/bin:
 #   live/tools        — architecture-neutral scripts, every profile with a
 #                       Portage tree or a Plasma session (amd64 AND the Pi)

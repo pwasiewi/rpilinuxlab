@@ -47,7 +47,29 @@ generated files — only the env/conf variable matters there.
 | rpi3   | Pi 3 (BCM2710)   | cortex-a53 | stage3 unpack (`arm64`) | eth0 192.168.0.201 |
 | zero2w | Pi Zero 2 W + e-Paper | cortex-a53 | tiny rootfs (cross-emerge) | usb0 10.0.0.2 |
 | zero   | Pi Zero 2 W + e-Paper | cortex-a53 | stage3 unpack (`arm64`) | usb0 10.0.0.2, WiFi prepared |
-| amd64  | native host | — | catalyst native | — |
+| rpi400openrc | Pi 400, the pre-systemd image, kept | cortex-a72 | stage3 unpack (`arm64`), OpenRC | eth0 192.168.0.200 |
+| rpi400kde | Pi 400, KDE Plasma on Wayland | cortex-a72 | stage3 unpack (`arm64`), systemd | eth0 192.168.0.200 |
+| rpi400hard | rpi400kde on the hardened profile; dormant, never built | cortex-a72 | self-built catalyst stage3 | eth0 192.168.0.200 |
+| amd64  | native host | — | catalyst native; console live image | — |
+
+### Live images (`PROF_KIND=native`)
+
+All use the `live` half of `xstage`. The hard family shares one hardened systemd
+portage profile and zen-sources; each child sources its parent and overrides deltas.
+
+| profile | parent | ISA floor | what it is |
+|---|---|---|---|
+| amdkdehard | amdkde | znver3 | hardened KDE Plasma + audit tools; base of the hard family |
+| nvidiahard | amdkdehard | znver3 | + NVIDIA driver, CUDA, the ML stack |
+| ryzenhard | amdkdehard | znver3 | + Steam and game launchers, Radeon only |
+| intelhard | amdkdehard | x86-64-v3 | Intel laptops from Skylake Core on |
+| corehard | intelhard | x86-64-v2 | pre-Haswell Intel Core laptops; Plasma held on X11 |
+| amdkde | — | znver3 | not hardened; dormant, kept because amdkdehard sources it |
+| intelgnome | — | stage3 default | GNOME on OpenRC, package tiers instead of a list |
+| host | — | — | the running system: maintenance verbs only, build verbs refused |
+
+amdkdehard sets its own `PROF_LIVE_PKGS`, so a package added to amdkde.conf does
+**not** reach the hard images; add it to amdkdehard.conf.
 
 ## Per-profile build trees
 
@@ -133,7 +155,8 @@ Required always: `PROF_NAME`, `PROF_KIND` (board|native),
 Required for `PROF_KIND=board`: `PROF_TUPLE`, `PROF_PORTAGE_PROFILE`,
 `PROF_CPU`, `PROF_BOARD` (rpi400|rpi3|zero2w|zero), `PROF_QEMU_MACHINE`,
 `PROF_DTB`, `PROF_IP`, `PROF_GW`, `PROF_DNS`, `PROF_IMAGE_CMD`.
-Optional: `PROF_BUILD_SUBDIR`, `PROF_PKGS`.
+Optional: `PROF_BUILD_SUBDIR`, `PROF_PKGS`, `PROF_BOARD_OVERLAY_DIR` (layers for a
+board rootfs, same rules as `PROF_LIVE_OVERLAY_DIR` below).
 Derived: the image root password AND the rootfs partition label both default
 to `<profile>root` (rpi400 → `rpi400root`); override with
 `XSTAGE_ROOT_PASS=…` / `XSTAGE_ROOT_LABEL=…` at `image` time. Bare `xstage`
@@ -142,3 +165,29 @@ to `<profile>root` (rpi400 → `rpi400root`); override with
 `image` run (ext4 labels max 16 chars ⇒ profile names ≤ 12).
 Shared globals (override in env if needed): `LAB_MIRROR`, `LAB_FLAVOR`,
 `LAB_JOBS`, `LAB_DISTCC_PORT`, `LAB_BINHOST_PORT`, `LAB_SSH_FWD_XSTAGE`.
+
+### Live-image variables (`PROF_LIVE_*`)
+
+`global.conf` exports each as `XSTAGE_LIVE_*`; comments there and in
+`amdkdehard.conf` hold the reasons.
+
+| variable | meaning |
+|---|---|
+| `PORTAGE_PROFILE` | portage profile of the image, relative to `gentoo/profiles` |
+| `TIERS`, `SETS`, `PKGS`, `EXTRA_PKGS` | what to install: tiers from `amd64.pkgs`, portage sets, atoms, atoms a child appends |
+| `REPOS`, `OVERLAY_PKGS` | extra repositories, and the atoms that need them (own emerge step) |
+| `KMOD_PKGS` | out-of-tree kernel modules, merged after `livekernel` |
+| `RESTRICT_PKGS` | one emerge per element, by the `restrict-run` verb |
+| `CYCLE_BOOTSTRAP` | `"<atom> <USE overrides>"`, merged once before the main pass to break a cycle |
+| `UPDATE_FIRST` | update the stage3 before the package list (default `yes`) |
+| `USE`, `VIDEO_CARDS`, `CPU_FLAGS_X86`, `CFLAGS`, `FEATURES`, `ACCEPT_LICENSE` | make.conf values of the same name |
+| `PYTHON_TARGETS`, `PYTHON_SINGLE_TARGET` | Python slots; empty = the portage profile's |
+| `MAKECONF_EXTRA` | array of raw make.conf lines, for `USE_EXPAND` variables |
+| `EMERGE_OPTS` | replaces the default `EMERGE_DEFAULT_OPTS` outright |
+| `OVERLAY_DIR` | layers from `genstage/live/`, left to right, later wins; absolute paths allowed |
+| `KERNEL_PKG`, `KFRAGS` | kernel sources and extra config fragments from `genstage/live/kernel/` |
+| `CCACHE_DIR`, `DISTFILES_DIR`, `BUILDDIR`, `BINPKGS_DIR` | host directories bind-mounted into the image during builds |
+| `HOSTNAME`, `VOLID`, `USER`, `XSESSION` | host name, ISO volume id, live user (`""` = none), autologin session |
+
+`PKGS`, `EXTRA_PKGS`, `OVERLAY_PKGS`, `KMOD_PKGS`, `RESTRICT_PKGS`,
+`CYCLE_BOOTSTRAP` and `MAKECONF_EXTRA` may be arrays; the rest are strings.

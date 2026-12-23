@@ -34,6 +34,7 @@ root. `xp` exports these together with `XP_LAB_DIR`, so they reach
 xp profiles                      # rpi3 rpi400 rpi400kde rpi400hard rpi400openrc
                                  #   zero zero2w | amd64 amdkde amdkdehard
                                  #   nvidiahard intelhard corehard ryzenhard intelgnome
+                                 #   host (the running system, no build verbs)
 sudo xp rpi400kde setup          # xarm toolchain + xstage catalyst dirs
      xp rpi400kde seed           # stage3 in the profile's flavour -> dl/,
                                  #   sha256 + releng GPG verified (no root)
@@ -352,80 +353,22 @@ sudo nsenter -t <PID> -m umount -l /dev/loop0  # release per holder (repeat; or 
 sudo ./xlab gentoo image                       # (sudo xp rpi400 xlab gentoo image)
 ```
 
-## Legacy per-directory Makefiles
-
-The original labs (moved to `legacy/`) still work standalone:
-```
-cd legacy/make.armhfp 
-make emulate #raspberry 2b
-
-cd legacy/make.aarch64
-make emulate #raspberry 3b
-
-cd legacy/make.arm
-make emulate #arm linux kernel
-```
-
-To create cross-compiling env install qemu then:
-```
-crossdev -S --target aarch64-unknown-linux-gnu -oO /usr/portage
-systemctl restart systemd-binfmt
-
-aarch64-unknown-linux-gnu-gcc -static -o test64 test.c
-./test64
-file ./test64
-# ./test64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, for GNU/Linux 3.7.0, with debug_info, not stripped
-aarch64-unknown-linux-gnu-gcc -o test64dyn test.c
-qemu-aarch64 -L /usr/aarch64-unknown-linux-gnu/ ./test64dyn
-file ./test64dyn
-# ./test64dyn: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, not stripped
-```
-
-# OpenWrt lab (Cudy TR3000 v1)
+## OpenWrt lab (Cudy TR3000 v1)
 
 OpenWrt 25.12 sysupgrade images for the Cudy TR3000 v1 travel router
 (MT7981/Filogic): recipe in [openwrt/](openwrt/readme.md), scripted by
 `xowrt` (ImageBuilder route + optional full-source build, data on
 `/mnt/db5/openwrt`). Successor-in-spirit to `legacy/make.tomato/`.
 
-# Legacy AndroidModLab
-### Homemade Android and Android-kernel builds
-To install a self-compiled kernel and system you first need to know how to root the phone and install a custom recovery (TWRP back then, Lineage recovery today) — a risky operation: use only methods and files proven on the XDA forum <https://forum.xda-developers.com>; the Polish Android forum links to XDA with commentary <https://forum.android.com.pl/>.
+## Android (LineageOS 23.2, Pixel 9a)
 
-**2026 refresh:** current recipe for the latest Android (16 "Baklava") on a modern
-phone (Pixel 9a `tegu`: LineageOS 23.2 / AxionOS / CalyxOS) lives in
-[`android.baklava/`](android.baklava/readme.md).
+Current recipe for Android 16 "Baklava" on a Pixel 9a (`tegu`) in
+[`android.baklava/`](android.baklava/readme.md), scripted by `xandroid`.
 
-Directories with recipes for building Android and its kernels:
- - [android.baklava](android.baklava/) — 2026, LineageOS 23.2 / Android 16, Pixel 9a
- - [legacy/android.q](legacy/android.q/) — LineageOS 17.1, LG G6
- - [legacy/android.oreo](legacy/android.oreo/) — ResurrectionRemix, LG G3
- - [legacy/android.nougat](legacy/android.nougat/) — CM-14.1
- - [legacy/android.kernel](legacy/android.kernel/) — kernel-only builds
+## Older labs
 
-### Other tutorials
- - https://forum.xda-developers.com/android/general/guide-how-to-build-custom-roms-kernel-t3814251
- - https://thealaskalinuxuser.wordpress.com/2018/08/03/video-tutorial-for-android-building-advanced-topics/
-
-
-# Legacy Raspberry Pi Lab 
-## and not only ;) https://wiki.gentoo.org/wiki/Embedded_systems/ARM_hardware_list
-#### Links
-- https://wiki.gentoo.org/wiki/Embedded_Handbook/General/Creating_a_cross-compiler
-- https://wiki.gentoo.org/wiki/User:Jens3/Installing_Gentoo_on_a_Raspberry_Pi_400
-- https://github.com/pwasiewi/eulinks/tree/master/sw_raspberry
-
-1. install Gentoo Linux e.g. from UbuntuLiveDVD https://github.com/pwasiewi/gentools
-2. pull from github: git clone https://github.com/pwasiewi/rpilinuxlab
-3. cd rpilinuxlab
-4. mkdir dl
-5. cd legacy/make... e.g. legacy/make.armhfp is for the 32-bit Raspberry Pi 2/3
-6. make emulate
-
-The Raspberry Pi Lab was prepared based on 
-1) https://wiki.gentoo.org/wiki/Cross_build_environment
-2) http://mgalgs.github.io/2015/05/16/how-to-build-a-custom-linux-kernel-for-qemu-2015-edition.html
-3) Paweł Kraszewski's environment, with fragments of its README
+The 2018-2020 material (per-directory qemu Makefiles, LG G3/G6 Android builds,
+the first Raspberry Pi notes) moved to [`legacy/`](legacy/README.md).
 
 ## License
 
@@ -437,6 +380,6 @@ Free Software Foundation, either **version 2 of the License, or (at your
 option) any later version** (GPL-2.0-or-later). See [LICENSE](LICENSE)
 for the full text of version 2.
 
-The scripts under `genstage/live/tools/` and `genstage/live/tools-amd64/` are mirrored from the
-[gentools](https://github.com/pwasiewi/gentools) repository and carry the
-same GPL-2.0-or-later license.
+The scripts under `genstage/live/tools/` and `genstage/live/tools-amd64/` are copies of
+the author's own host scripts, refreshed by `genstage/live/tools-sync.sh`, and
+carry the same GPL-2.0-or-later license.
