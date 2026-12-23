@@ -1,0 +1,8 @@
+# Large packages the parent profiles list but corehard leaves out: portage treats them as
+# installed, so 'pkgs' never merges them. Lived only in the built tree from 2026-11-10
+# until 2026-12-23. Remove a line to get that package back into the image.
+#dev-texlive/texlive-fontsextra-2026_p78246-r1
+media-fonts/noto-20260901
+dev-util/codeql-bin-2.25.6
+app-editors/vscodium-1.135.06055
+app-editors/vscode-1.139.1

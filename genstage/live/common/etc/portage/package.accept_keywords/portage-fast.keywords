@@ -1,0 +1,3 @@
+# The ::pwr fork of sys-apps/portage (faster resolver) is a live-style ebuild without
+# keywords. Lived only in the built trees from 2026-11-24 until 2026-12-23.
+sys-apps/portage::pwr **
