@@ -9,3 +9,10 @@
 # 2026-12-21: app-forensics/yara 4.6.0 is blocked by dev-python/yara-python-4.5.5 (=yara-4.5*),
 # the newest yara-python in ::gentoo. Lift when a yara-python 4.6 arrives.
 >=app-forensics/yara-4.6
+
+# 2026-12-29: gtk 4.24 (~amd64, keyworded) needs gstreamer >=1.28, still ~amd64 while the images carry the
+# stable 1.26.11 set. gtkmm 4.24 and libadwaita 1.10 need that gtk. Lift all three together when
+# gstreamer 1.28 is stable.
+>=gui-libs/gtk-4.23:4
+>=dev-cpp/gtkmm-4.23:4.0
+>=gui-libs/libadwaita-1.10:1
