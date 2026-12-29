@@ -46,9 +46,12 @@ Source or binary:
   with b       binaries first: PKGDIR=<pool> emerge --usepkg --binpkg-respect-use=y --binpkg-changed-deps=y
                --usepkg-exclude "<kernel-module packages>" --buildpkg-exclude "<the same>" --backtrack=50
   <pool>       E_PKGDIR from the environment, else from /etc/e.conf (E_CONF=FILE overrides the path);
-               unset = portage's own PKGDIR, which is right inside an image chroot (the pool is bound
+               none found = portage's own PKGDIR, which is right inside an image chroot (the pool is bound
                there) and on a machine without an image pool. On nvhard /etc/e.conf names the pool of
                its own image lineage. E_USEPKG_EXCLUDE replaces the kernel-module list the same way.
+               No e.conf and no E_PKGDIR: e picks the image pool in /var/cache that this CPU can run
+               (binpkgs-amdkdehard on AMD Zen 3 or newer, else -intelhard, else -corehard) and, as root
+               and without p, saves it as the default /etc/e.conf. An existing file is never changed.
                A package owning /lib/modules is bound to one kernel BUILD: never take it as a binary.
 
 Reinstall:
@@ -115,9 +118,51 @@ REINSTALL=()
 KEEP_GOING=""
 LINE=""
 
+# has_flags FLAG... : every FLAG is in the CPU's flag list
+has_flags() {
+    local f
+    for f in "$@"; do grep -qwm1 "$f" /proc/cpuinfo || return 1; done
+}
+
+# No pool configured and no e.conf: take the first image pool on this machine whose code this CPU can run,
+# and save it as the default e.conf (root only, never with p). Pools: amdkdehard = -march=znver3,
+# intelhard = x86-64-v3, corehard = x86-64-v2. The wrong one dies with "Illegal instruction".
+CONF_CHECKED=0
+default_conf() {
+    [ "$CONF_CHECKED" = 1 ] && return 0
+    CONF_CHECKED=1
+    [ -n "$E_PKGDIR" ] && return 0
+    [ -e "$E_CONF" ] && return 0
+    local pools=/var/cache/binpkgs
+    if [ -f "$pools-amdkdehard/Packages" ] && has_flags AuthenticAMD vaes vpclmulqdq; then
+        E_PKGDIR=$pools-amdkdehard
+    elif [ -f "$pools-intelhard/Packages" ] && has_flags avx2 bmi1 bmi2 fma f16c movbe; then
+        E_PKGDIR=$pools-intelhard
+    elif [ -f "$pools-corehard/Packages" ] && has_flags sse4_2 popcnt cx16; then
+        E_PKGDIR=$pools-corehard
+    else
+        echo "e: no $E_CONF and no image pool for this CPU in $pools-{amdkdehard,intelhard,corehard}" >&2
+        return 0
+    fi
+    if [ "$ASK" = "-p" ] || [ "$EUID" -ne 0 ]; then
+        echo "e: no $E_CONF, using $E_PKGDIR (saved there on the first run as root without p)" >&2
+        return 0
+    fi
+    if cat > "$E_CONF" <<CONF
+# $E_CONF - read by the e emerge wrapper for its binary mode (e b ...). Created by e, $(date +%F).
+# The pool was chosen by CPU: its -march must run on this machine. Edit it if the pool moves.
+# The environment (E_PKGDIR=... e b ...) overrides this file.
+E_PKGDIR=$E_PKGDIR
+CONF
+    then echo "e: created $E_CONF with E_PKGDIR=$E_PKGDIR" >&2
+    else echo "e: cannot write $E_CONF, using $E_PKGDIR for this run only" >&2
+    fi
+}
+
 # the environment assignments in front of emerge: the pool (b, x) and the rescue FEATURES (x)
 emerge_env() {
     ENVV=()
+    [ "$USE_POOL" = 1 ] && default_conf
     if [ "$USE_POOL" = 1 ] && [ -n "$E_PKGDIR" ]; then
         [ -d "$E_PKGDIR" ] || { echo "e: binary pool '$E_PKGDIR' is not a directory (E_PKGDIR, $E_CONF)" >&2; exit 1; }
         ENVV+=("PKGDIR=$E_PKGDIR")
