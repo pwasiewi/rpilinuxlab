@@ -247,6 +247,8 @@ dev-cpp/coeurl
 dev-cpp/eigen
 dev-cpp/ethash
 dev-cpp/glaze
+# glib 2.90 made GEmblem a final type; glibmm < 2.66.10 headers clash with it (gtkmm:3.0 fails)
+dev-cpp/glibmm
 dev-cpp/gtkmm
 dev-cpp/libcmis
 dev-cpp/libjson
