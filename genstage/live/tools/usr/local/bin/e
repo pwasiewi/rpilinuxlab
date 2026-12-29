@@ -38,7 +38,7 @@ How to do it
   n  no deps        --nodeps
   g  keep going     --keep-going after a failure (make.conf may already set it; useful with o)
   q  quiet          no -v; also adds --oneshot (emerge -1)
-  h  help           this text; without any argument: this text, then dispatch-conf
+  h  help           this text; e without any argument runs dispatch-conf
 
 Source or binary:
   without b    compile: --usepkg=n is added, so the --usepkg in EMERGE_DEFAULT_OPTS is switched off
@@ -79,7 +79,11 @@ Examples:
 EOF
 }
 
-[ "$#" -eq 0 ] && help && dispatch-conf && exit 1
+if [ "$#" -eq 0 ]; then
+    echo "e: for help type: e h"
+    dispatch-conf
+    exit $?
+fi
 case $1 in h|H|-h|--help) help; exit 0 ;; esac
 
 # Binary-package pool and the packages never taken as binaries. Environment beats the config file.
