@@ -5,10 +5,40 @@
 
 help() {
     cat <<EOF
-$0 [h:Help] [u:Update] [U:UpdateNewDeps] [q:Quiet] [a:Ask|p:Print]
-   [b:Binary] [x:RescueBinary] [t:Tree] [f:Fetch] [n:noDeps] [c:Remove]
-   [o:Oneshot reinstall of an installed package]
-   [w:World|s:System|e:reCompile] [m:Sync|r:CleanAll|d:Config|k:Kernel]
+e - emerge shorthand: single letters, separated by spaces, build one emerge command.
+
+Usage:  ${0##*/} [LETTER...] [PACKAGE...|w|s]      (run as root; p works as a user too)
+
+The command is printed first, then run. Letters go in any order, but w s m d k r act at once:
+put every other letter BEFORE them ('e a b w', not 'e w a b'). Upper case works the same,
+except u/U (two meanings) and r (lower case only). Anything that is not a letter below goes to
+emerge as it is: a package, a set (@name) or a long option (--nodeps, --exclude=cat/pkg).
+
+What to do
+  w  world          -uND @world: update everything
+  s  system         -uND @system
+  o  oneshot        reinstall PACKAGE even if it is current (see Reinstall); not with w or s
+  c  remove         emerge -C PACKAGE: no dependency check and NO question, a and p are ignored
+  e  recompile all  only as 'e e w' or 'e e s': emerge -e, rebuilds every package from source
+  m  sync           emaint -A sync, all repositories
+  d  dispatch-conf  merge the pending config files in /etc
+  r  clean          emerge -a --depclean: remove packages nothing needs (asks)
+  k  kernel         make oldconfig + genkernel all (LUKS, LVM) in /usr/src/linux
+
+How to do it
+  a  ask            show the plan and wait for yes
+  p  pretend        show the plan only
+  b  binary         binaries first, compile the rest (see Source or binary)
+  x  rescue         install a binary only, ignoring USE and dependencies, sandbox off:
+                    for a system whose libraries are broken
+  u  update         -u PACKAGE
+  U  update deep    -uND PACKAGE
+  t  tree           show what pulls in what (best with p or a)
+  f  fetch          download only
+  n  no deps        --nodeps
+  g  keep going     --keep-going after a failure (make.conf may already set it; useful with o)
+  q  quiet          no -v; also adds --oneshot (emerge -1)
+  h  help           this text; without any argument: this text, then dispatch-conf
 
 Source or binary:
   without b    compile: --usepkg=n is added, so the --usepkg in EMERGE_DEFAULT_OPTS is switched off
@@ -22,23 +52,30 @@ Source or binary:
                A package owning /lib/modules is bound to one kernel BUILD: never take it as a binary.
 
 Reinstall:
-  with o       EMERGE_DEFAULT_OPTS="" emerge --oneshot --quiet-build=y ... PACKAGE: the --update in make.conf's
-               EMERGE_DEFAULT_OPTS makes 'e PACKAGE' do nothing when the installed version is current; o drops
-               all those defaults. It compiles and installs; add b to reinstall from the pool, p to look only.
-               Needs package names, not w or s.
+  'e PACKAGE' prints "Total: 0 packages" when the installed version is current, because make.conf's
+  EMERGE_DEFAULT_OPTS contains --update. o empties EMERGE_DEFAULT_OPTS for this one command and adds
+  --oneshot --quiet-build=y (the package is not added to the world file). --jobs, --keep-going and the
+  other defaults are off too; pass them as long options if needed.
+  o compiles AND installs. To compile only, leaving the installed package alone:
+    ebuild /var/db/repos/gentoo/CAT/PKG/PKG-VERSION.ebuild clean compile
+  After 'e o nvidia-drivers' reboot soon: the loaded module stays the old one until then.
 
 Examples:
-  e o nvidia-drivers      -> EMERGE_DEFAULT_OPTS="" emerge -v --usepkg=n --oneshot --quiet-build=y nvidia-drivers
-  e a w        -> emerge -vaNDu --usepkg=n @world
-  e b a w      -> PKGDIR=<pool> emerge -vaNDu --usepkg ... @world
-  e U w        -> emerge -vuND @world  (explicit -uND, no ask)
-  e m          -> emaint -A sync && eix-update
-  e a s        -> emerge -vaNDu @system
-  e a libreoffice nodejs  -> emerge -va --usepkg=n libreoffice nodejs
-  e x a sys-fs/lvm2       -> FEATURES="-sandbox -usersandbox -network-sandbox -pid-sandbox -mount-sandbox" emerge -vaK --binpkg-respect-use=n --nodeps sys-fs/lvm2
-  e k          -> genkernel all (with luks/lvm)
-  e r          -> emerge --depclean -a #&& eclean-pkg && eclean-dist
-  e d          -> dispatch-conf
+  update
+    e a b w                 the whole system, binaries from the pool first, ask
+    e a w                   the same, all compiled:  emerge -uND -v -a --usepkg=n @world
+    e p b t w               only show the plan, as a tree
+    e U w                   no question asked
+  one package
+    e a libreoffice nodejs  install or update these two, ask
+    e o nvidia-drivers      compile and reinstall the current version
+    e p o nvidia-drivers    only show that plan
+    e b o glibmm:2          reinstall one slot from the binary pool
+    e f w                   download the sources for the update
+    e x a sys-fs/lvm2       rescue: put a binary lvm2 back
+  upkeep
+    e m                     sync, then 'e a b w', then 'e d', then 'e r'
+    e k                     build the kernel
 EOF
 }
 
