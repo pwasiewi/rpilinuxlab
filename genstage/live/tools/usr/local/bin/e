@@ -7,6 +7,7 @@ help() {
     cat <<EOF
 $0 [h:Help] [u:Update] [U:UpdateNewDeps] [q:Quiet] [a:Ask|p:Print]
    [b:Binary] [x:RescueBinary] [t:Tree] [f:Fetch] [n:noDeps] [c:Remove]
+   [o:Oneshot reinstall of an installed package]
    [w:World|s:System|e:reCompile] [m:Sync|r:CleanAll|d:Config|k:Kernel]
 
 Source or binary:
@@ -20,7 +21,14 @@ Source or binary:
                its own image lineage. E_USEPKG_EXCLUDE replaces the kernel-module list the same way.
                A package owning /lib/modules is bound to one kernel BUILD: never take it as a binary.
 
+Reinstall:
+  with o       EMERGE_DEFAULT_OPTS="" emerge --oneshot --quiet-build=y ... PACKAGE: the --update in make.conf's
+               EMERGE_DEFAULT_OPTS makes 'e PACKAGE' do nothing when the installed version is current; o drops
+               all those defaults. It compiles and installs; add b to reinstall from the pool, p to look only.
+               Needs package names, not w or s.
+
 Examples:
+  e o nvidia-drivers      -> EMERGE_DEFAULT_OPTS="" emerge -v --usepkg=n --oneshot --quiet-build=y nvidia-drivers
   e a w        -> emerge -vaNDu --usepkg=n @world
   e b a w      -> PKGDIR=<pool> emerge -vaNDu --usepkg ... @world
   e U w        -> emerge -vuND @world  (explicit -uND, no ask)
@@ -59,6 +67,8 @@ FETCH=""
 BINARY=(--usepkg=n)
 USE_POOL=0
 RESCUE_FEATURES=""
+# o: reinstall without the defaults of make.conf
+REINSTALL=()
 # NOTE: --keep-going is already set in EMERGE_DEFAULT_OPTS in make.conf;
 # flag 'g' remains available as an explicit per-invocation override if needed.
 KEEP_GOING=""
@@ -71,6 +81,7 @@ emerge_env() {
         [ -d "$E_PKGDIR" ] || { echo "e: binary pool '$E_PKGDIR' is not a directory (E_PKGDIR, $E_CONF)" >&2; exit 1; }
         ENVV+=("PKGDIR=$E_PKGDIR")
     fi
+    [ "${#REINSTALL[@]}" -gt 0 ] && ENVV+=("EMERGE_DEFAULT_OPTS=")
     [ -n "$RESCUE_FEATURES" ] && ENVV+=("FEATURES=$RESCUE_FEATURES")
     return 0
 }
@@ -86,6 +97,12 @@ print_emerge() {
     printf '%q ' "${ENVV[@]}" emerge "$@"; echo
     [ "$USE_POOL" = 1 ] && [ -z "$E_PKGDIR" ] && echo "e: no E_PKGDIR set ($E_CONF): binaries come from portage's own PKGDIR"
     return 0
+}
+
+no_reinstall_set() {
+    [ "${#REINSTALL[@]}" -eq 0 ] && return 0
+    echo "e: o reinstalls named packages, it does not go with w or s (whole system: e e w)" >&2
+    exit 1
 }
 
 while [ "$1" ]; do
@@ -122,6 +139,9 @@ while [ "$1" ]; do
         e|E)
             RECOMP="-e"
             ;;
+        o|O)
+            REINSTALL=(--oneshot --quiet-build=y)
+            ;;
         n|N)
             NODEPS="--nodeps"
             ;;
@@ -153,6 +173,7 @@ while [ "$1" ]; do
             KEEP_GOING="--keep-going"
             ;;
         w|W)
+            no_reinstall_set
             if [ "$RECOMP" = "-e" ]; then
                 echo emerge $VERBOSE $ASK -e --usepkg=n @world
                 time emerge $VERBOSE $ASK -e --usepkg=n @world
@@ -163,6 +184,7 @@ while [ "$1" ]; do
             exit $?
             ;;
         s|S)
+            no_reinstall_set
             if [ "$RECOMP" = "-e" ]; then
                 echo emerge $VERBOSE $ASK -e --usepkg=n @system
                 time emerge $VERBOSE $ASK -e --usepkg=n @system
@@ -197,6 +219,10 @@ if [ "$REMOVE" = "-C" ]; then
     echo emerge $REMOVE $LINE
     time emerge $REMOVE $LINE
 else
-    print_emerge $UPDATE $VERBOSE $ASK "${BINARY[@]}" $KEEP_GOING $TREE $FETCH $NODEPS $LINE
-    time run_emerge $UPDATE $VERBOSE $ASK "${BINARY[@]}" $KEEP_GOING $TREE $FETCH $NODEPS $LINE
+    if [ "${#REINSTALL[@]}" -gt 0 ] && [ -z "$LINE" ]; then
+        echo "e: o needs a package name, e.g. e o nvidia-drivers" >&2
+        exit 1
+    fi
+    print_emerge $UPDATE $VERBOSE $ASK "${BINARY[@]}" "${REINSTALL[@]}" $KEEP_GOING $TREE $FETCH $NODEPS $LINE
+    time run_emerge $UPDATE $VERBOSE $ASK "${BINARY[@]}" "${REINSTALL[@]}" $KEEP_GOING $TREE $FETCH $NODEPS $LINE
 fi
