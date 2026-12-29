@@ -1468,6 +1468,9 @@ cmd_live_conf() {
     if [[ -f ${mc} ]]; then
         sed -i '/^# --- BEGIN xstage-managed block/,/^# --- END xstage-managed block/d' "${mc}"
         sed -i '/^# --- appended by .xstage .* conf./,$d' "${mc}"
+        # the block is written with a blank line in front of it, outside the
+        # markers: without this every 'conf' left one more (218 in amdkdehard)
+        sed -i -e :a -e '/^\n*$/{$d;N;ba' -e '}' "${mc}"
     fi
     {
         echo

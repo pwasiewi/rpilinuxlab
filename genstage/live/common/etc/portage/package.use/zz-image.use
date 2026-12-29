@@ -230,5 +230,8 @@ kde-apps/okular epub mobi
 # lsp-plugins X / zam-plugins opengl build the plugins' own editor windows,
 # which EasyEffects never opens.
 media-plugins/calf lv2 -jack -gui
-media-libs/lsp-plugins -X
+# lv2: EasyEffects loads the LSP Equalizer and Limiter as LV2 only; 1.2.37 dropped
+# the ebuild's +lv2 default and easyeffects lists LSP as an optfeature, so
+# nothing in the resolver complains when it is missing
+media-libs/lsp-plugins -X lv2
 media-plugins/zam-plugins -opengl

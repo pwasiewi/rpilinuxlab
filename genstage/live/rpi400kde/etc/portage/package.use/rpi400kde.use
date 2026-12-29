@@ -139,7 +139,8 @@ media-sound/easyeffects -webengine
 # Same as the x86 images (common zz-image.use): EasyEffects loads LV2 only;
 # calf jack needs gui; lsp/calf editor windows are never opened from EasyEffects.
 media-plugins/calf lv2 -jack -gui
-media-libs/lsp-plugins -X
+# lv2 explicit: 1.2.37 dropped the +lv2 default (see zz-image.use)
+media-libs/lsp-plugins -X lv2
 # EasyEffects 8 RDEPENDs dev-libs/libportal:=[qt6]; without it the rootfs
 # update DROPS easyeffects (2026-10-08) instead of failing.
 dev-libs/libportal qt6
