@@ -5,7 +5,8 @@
 # Every module with a 6.12 release is listed: masking qtbase alone leaves the others at 6.12.1 asking
 # for the masked qtbase. Regenerate the list from the tree when lifting or extending:
 #   ls /var/db/repos/gentoo/dev-qt/*/*-6.12.[0-9]*.ebuild | cut -d/ -f7 | sort -u
-# Lift when a pyside release matches the newest keyworded qtbase.
+# Lift when a pyside release matches the newest keyworded qtbase, then put dev-qt/qtspeech:6 and
+# dev-qt/qtsensors:6 back into profiles/amdkdehard.conf and dev-qt/qtspeech into rpi400kde.conf.
 >=dev-qt/qt3d-6.12
 >=dev-qt/qt5compat-6.12
 >=dev-qt/qtbase-6.12
