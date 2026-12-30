@@ -66,12 +66,13 @@
 # ~cuda-bindings-13.4.1 and falls with it.
 # The rest of the CUDA 13.4 wave is held back anyway by xgrammar's
 # nvidia-cuda-toolkit:0/13.3.1= slot dep, so keep the python halves at 13.3 too.
->dev-python/cuda-bindings-13.4.4
->dev-python/cuda-python-13.4.4
+>dev-python/cuda-bindings-13.5.1
+>dev-python/cuda-python-13.5.1
 # 2026-11-29: cuda-core 1.3.x needs cuda-bindings >=13.5.0 (CUDA toolkit 13.5), and cuda-python
 # 13.4.4 and 13.5.0 both require <cuda-core-1.3, so it is unreachable until the CUDA wave moves.
 # Without the pin every 'pkgs' run proposes 1.3.1 and prints a "skipped ... masked" notice.
->=dev-python/cuda-core-1.3
+# 2026-12-30: the wave moved (toolkit, bindings, cuda-python 13.5.1, which wants cuda-core >=1.3.0 <1.4).
+>=dev-python/cuda-core-1.4
 # cuda-tile-bin-1.6.0: python_install runs `installer` once per PYTHON_COMPAT impl
 # and the wheel ships a console script (usr/bin/cutile-cache) — the second impl
 # dies with FileExistsError. Ebuild bug; 1.5.0 installs and satisfies the
@@ -90,7 +91,7 @@
 # deps, and the installed tilelang-0.1.9-4 can no longer be rebuilt (0.1.9 is
 # gone from ::stuff, >0.1.9 is masked above for vLLM) — so the toolkit cannot
 # move until vLLM's tilelang pin moves. Same 13.4 wave as cuda-bindings above.
->dev-util/nvidia-cuda-toolkit-13.4.3
+>dev-util/nvidia-cuda-toolkit-13.5.1
 # fastsafetensors::stuff switched to DISTUTILS_SINGLE_IMPL (PYTHON_SINGLE_TARGET)
 # in EVERY version it still carries (0.2.2-r1, 0.3.3-r1, 0.4.0), but vllm-9999
 # asks for >=fastsafetensors-0.3.2[python_targets_python3_14] — a multi-impl USE
