@@ -28,25 +28,25 @@ app-arch/xz-utils **
 app-misc/openrgb **
 app-misc/colibri **
 dev-libs/xrt-xdna **
-dev-python/bitsandbytes **
+dev-python/bitsandbytes ~amd64
 dev-python/hf-transfer **
 dev-python/tyro **
-dev-python/vllm **
+dev-python/vllm ~amd64
 dev-util/tracee **
 dev-util/xrt **
 sci-misc/ik-llama-cpp **
-sci-misc/llama-cpp **
+sci-misc/llama-cpp ~amd64
 sci-misc/llama-cpp-cpu **
-sci-ml/caffe2 **
+sci-ml/caffe2 ~amd64
 sci-ml/cut-cross-entropy **
-sci-ml/peft **
-sci-ml/pytorch **
+sci-ml/peft ~amd64
+sci-ml/pytorch ~amd64
 sci-ml/torchao **
-sci-ml/torchaudio **
-sci-ml/torchvision **
-sci-ml/trl **
-sci-ml/unsloth **
-sci-ml/unsloth-zoo **
+sci-ml/torchaudio ~amd64
+sci-ml/torchvision ~amd64
+sci-ml/trl ~amd64
+sci-ml/unsloth ~amd64
+sci-ml/unsloth-zoo ~amd64
 sys-fs/squashfs-tools **
 acct-user/ollama
 acct-user/trezord

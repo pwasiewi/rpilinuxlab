@@ -1,0 +1,24 @@
+# The ML stack and llama.cpp come from ::pwr only: exact versions, our patches, one torch ABI. ::gentoo and ::stuff
+# carry their own builds with other versions. No version is named here: a bump is a new ::pwr ebuild.
+sci-ml/caffe2::gentoo
+sci-ml/caffe2::stuff
+sci-ml/pytorch::gentoo
+sci-ml/pytorch::stuff
+sci-ml/torchvision::gentoo
+sci-ml/torchvision::stuff
+sci-ml/torchaudio::gentoo
+sci-ml/torchaudio::stuff
+sci-ml/unsloth::gentoo
+sci-ml/unsloth::stuff
+sci-ml/unsloth-zoo::gentoo
+sci-ml/unsloth-zoo::stuff
+sci-ml/trl::gentoo
+sci-ml/trl::stuff
+sci-ml/peft::gentoo
+sci-ml/peft::stuff
+dev-python/vllm::gentoo
+dev-python/vllm::stuff
+dev-python/bitsandbytes::gentoo
+dev-python/bitsandbytes::stuff
+sci-misc/llama-cpp::gentoo
+sci-misc/llama-cpp::stuff

@@ -1,0 +1,9 @@
+sci-misc/llama-cpp user patches (portage applies only *.patch / *.diff here)
+
+Currently: NONE. The versioned ::pwr ebuild carries the CUDA flash-attention patch itself
+(files/llama-cpp-<version>-cuda-fa-mma-q-dequant-pr30202.patch) and fails the build if it
+stops applying. A copy here would be applied a SECOND time by eapply_user and abort it.
+Put a patch in this directory only for something the ebuild does not carry.
+
+History: 0002 (MMQ OOB, issue #27792) retired 2026-10-16 - upstream PR #29941 + #29953.
+The expert-cache patches 0001/0003 used on the nvhard host are opt-in and NOT shipped here.
