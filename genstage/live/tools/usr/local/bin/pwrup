@@ -251,7 +251,8 @@ def gh_get(url):
 def clean_tag(tag, pkg):
     """Normalize a git tag to a comparable version, or None."""
     t = tag.strip()
-    for pre in (f"{pkg}-", "v", "V"):
+    # "rust-v": openai/codex tags its CLI releases rust-vX.Y.Z
+    for pre in (f"{pkg}-", "rust-v", "v", "V"):
         if t.startswith(pre):
             t = t[len(pre):]
     if not re.fullmatch(r"[0-9][0-9a-z._-]*", t):
