@@ -68,7 +68,7 @@ install_hook() {
         die "$hook exists - add this line to it by hand, before any exec: \"$self\" --staged --hook || true"
     fi
     printf '%s\n' '#!/bin/sh' \
-        '# warning-only script gate - see ~/Claude/bin/lintgate (never blocks a commit)' \
+        '# warning-only script gate - see bin/lintgate (never blocks a commit)' \
         "\"$self\" --staged --hook || true" > "$hook" || die "cannot write $hook"
     chmod 755 "$hook"
     echo "lintgate: wrote $hook (warning only)"

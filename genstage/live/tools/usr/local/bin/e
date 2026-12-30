@@ -52,6 +52,8 @@ Source or binary:
                "skipped ... dev-qt/*-6.9999" for the held Qt; that is noise. e prints the pool's index date.
   binhosts     the sync-uri of each repository in /etc/portage/binrepos.conf: e asks each for its Packages
                index (4 s each); if one answers, --getbinpkg is added and the binhost's packages count too.
+               A repository with 'getbinpkg-exclude = */*' (zz-no-official.conf for [gentoo]) is not asked:
+               it delivers nothing, and its answer would only make emerge wait on the others.
                None answering (laptop under the full-tunnel VPN, build host off) = local pool only, said so,
                instead of emerge hanging on timeouts. E_GETBINPKG=y forces --getbinpkg, =n turns it off.
   <pool>       E_PKGDIR from the environment, else from /etc/e.conf (E_CONF=FILE overrides the path);
@@ -187,14 +189,31 @@ binhost_opts() {
         y|yes|1) GETBIN=(--getbinpkg); return 0 ;;
         n|no|0)  return 0 ;;
     esac
-    local conf uri up=() down=()
+    local conf line sect key val uri name up=() down=() off=()
+    local -A uris=() excl=()
+    # Sections merge across files (zz-no-official.conf adds 'getbinpkg-exclude = */*' to [gentoo]):
+    # collect them first, then probe only the binhosts that may deliver anything at all.
     for conf in /etc/portage/binrepos.conf /etc/portage/binrepos.conf/*.conf; do
         [ -f "$conf" ] || continue
-        while read -r uri; do
-            case $uri in http://*|https://*) ;; *) continue ;; esac
-            if curl -fsS -m 4 -o /dev/null "${uri%/}/Packages" 2>/dev/null; then up+=("$uri"); else down+=("$uri"); fi
-        done < <(sed -n 's/^[[:space:]]*sync-uri[[:space:]]*=[[:space:]]*//p' "$conf")
+        sect=
+        while IFS= read -r line; do
+            line=${line%%#*}
+            if [[ $line =~ ^[[:space:]]*\[([^]]+)\] ]]; then sect=${BASH_REMATCH[1]}; continue; fi
+            [[ -n $sect && $line =~ ^[[:space:]]*([a-z-]+)[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]] || continue
+            key=${BASH_REMATCH[1]} val=${BASH_REMATCH[2]}
+            case $key in
+                sync-uri) uris[$sect]=$val ;;
+                getbinpkg-exclude) [ "$val" = '*/*' ] && excl[$sect]=1 ;;
+            esac
+        done < "$conf"
     done
+    for name in "${!uris[@]}"; do
+        uri=${uris[$name]}
+        case $uri in http://*|https://*) ;; *) continue ;; esac
+        if [ -n "${excl[$name]:-}" ]; then off+=("$name"); continue; fi
+        if curl -fsS -m 4 -o /dev/null "${uri%/}/Packages" 2>/dev/null; then up+=("$uri"); else down+=("$uri"); fi
+    done
+    [ "${#off[@]}" -gt 0 ] && echo "e: binhost excluded entirely (getbinpkg-exclude = */*), not asked: ${off[*]}" >&2
     [ "${#down[@]}" -gt 0 ] && echo "e: binhost not answering: ${down[*]}" >&2
     if [ "${#up[@]}" -gt 0 ]; then
         GETBIN=(--getbinpkg)
