@@ -17,7 +17,7 @@ emerge as it is: a package, a set (@name) or a long option (--nodeps, --exclude=
 What to do
   w  world          -uND @world: update everything
   s  system         -uND @system
-  o  oneshot        reinstall PACKAGE even if it is current (see Reinstall); not with w or s
+  o  oneshot        reinstall PACKAGE or a rebuild set even if current (see Reinstall); not with w or s
   c  remove         emerge -C PACKAGE: no dependency check and NO question, a and p are ignored
   e  recompile all  only as 'e e w' or 'e e s': emerge -e, rebuilds every package from source
   m  sync           emaint -A sync, all repositories
@@ -44,7 +44,16 @@ Source or binary:
   without b    compile: --usepkg=n is added, so the --usepkg in EMERGE_DEFAULT_OPTS is switched off
                and no binary package is used (the build still writes its own into portage's PKGDIR)
   with b       binaries first: PKGDIR=<pool> emerge --usepkg --binpkg-respect-use=y --binpkg-changed-deps=y
-               --usepkg-exclude "<kernel-module packages>" --buildpkg-exclude "<the same>" --backtrack=50
+               --with-bdeps=y --usepkg-exclude "<kernel-module packages>" --buildpkg-exclude "<the same>"
+               --backtrack=50 [--getbinpkg]
+               --with-bdeps=y: a binary run leaves build-only dependencies out otherwise, so the build tools
+               (meson, uv, go-md2man, ...) silently stay old ("Total: 0 packages" while plain emerge has some).
+               A pool older than the tree makes the resolver backtrack, and every backtrack prints a block of
+               "skipped ... dev-qt/*-6.9999" for the held Qt; that is noise. e prints the pool's index date.
+  binhosts     the sync-uri of each repository in /etc/portage/binrepos.conf: e asks each for its Packages
+               index (4 s each); if one answers, --getbinpkg is added and the binhost's packages count too.
+               None answering (laptop under the full-tunnel VPN, build host off) = local pool only, said so,
+               instead of emerge hanging on timeouts. E_GETBINPKG=y forces --getbinpkg, =n turns it off.
   <pool>       E_PKGDIR from the environment, else from /etc/e.conf (E_CONF=FILE overrides the path);
                none found = portage's own PKGDIR, which is right inside an image chroot (the pool is bound
                there) and on a machine without an image pool. On nvhard /etc/e.conf names the pool of
@@ -56,9 +65,15 @@ Source or binary:
 
 Reinstall:
   'e PACKAGE' prints "Total: 0 packages" when the installed version is current, because make.conf's
-  EMERGE_DEFAULT_OPTS contains --update. o empties EMERGE_DEFAULT_OPTS for this one command and adds
-  --oneshot --quiet-build=y (the package is not added to the world file). --jobs, --keep-going and the
-  other defaults are off too; pass them as long options if needed.
+  EMERGE_DEFAULT_OPTS contains --update. o runs emerge with EMERGE_DEFAULT_OPTS FILTERED for this one
+  command: only what skips an installed package goes (--update --newuse --deep --changed-use
+  --changed-deps --changed-slot --selective --noreplace and the short -u -N -D -U -n, also inside a
+  bundle like -uND). --jobs, --load-average, --keep-going, --binpkg-* and the rest stay. o adds
+  --oneshot (the package is not added to the world file). Without --deep the dependencies are not
+  updated along with it: only missing ones are pulled in.
+  Rebuild sets work with o: 'e o @preserved-rebuild' and 'e o @module-rebuild' rebuild every
+  consumer (plain 'emerge @preserved-rebuild' skips them because of --update). @world, @system and
+  @selected are refused: that would reinstall everything (use 'e e w').
   o compiles AND installs. To compile only, leaving the installed package alone:
     ebuild /var/db/repos/gentoo/CAT/PKG/PKG-VERSION.ebuild clean compile
   After 'e o nvidia-drivers' reboot soon: the loaded module stays the old one until then.
@@ -74,6 +89,7 @@ Examples:
     e o nvidia-drivers      compile and reinstall the current version
     e p o nvidia-drivers    only show that plan
     e b o glibmm:2          reinstall one slot from the binary pool
+    e a o @preserved-rebuild  rebuild what still links a preserved old library, ask
     e f w                   download the sources for the update
     e x a sys-fs/lvm2       rescue: put a binary lvm2 back
   upkeep
@@ -97,6 +113,7 @@ E_CONF=${E_CONF:-/etc/e.conf}
 [ -n "$_env_pkgdir" ] && E_PKGDIR=$_env_pkgdir
 [ -n "$_env_excl" ] && E_USEPKG_EXCLUDE=$_env_excl
 E_PKGDIR=${E_PKGDIR-}
+E_GETBINPKG=${E_GETBINPKG-}
 E_USEPKG_EXCLUDE=${E_USEPKG_EXCLUDE:-x11-drivers/nvidia-drivers sys-apps/openrazer app-emulation/virtualbox-modules app-admin/ryzen_smu app-misc/ddcci-driver-linux}
 
 RECOMP=""
@@ -111,7 +128,7 @@ FETCH=""
 BINARY=(--usepkg=n)
 USE_POOL=0
 RESCUE_FEATURES=""
-# o: reinstall without the defaults of make.conf
+# o: reinstall with make.conf's defaults minus the options that skip installed packages
 REINSTALL=()
 # NOTE: --keep-going is already set in EMERGE_DEFAULT_OPTS in make.conf;
 # flag 'g' remains available as an explicit per-invocation override if needed.
@@ -159,6 +176,42 @@ CONF
     fi
 }
 
+# binhost_opts: --getbinpkg when a binhost of binrepos.conf answers (b only, once per run)
+GETBIN=()
+GETBIN_CHECKED=0
+POOL_SAID=0
+binhost_opts() {
+    [ "$GETBIN_CHECKED" = 1 ] && return 0
+    GETBIN_CHECKED=1
+    case $E_GETBINPKG in
+        y|yes|1) GETBIN=(--getbinpkg); return 0 ;;
+        n|no|0)  return 0 ;;
+    esac
+    local conf uri up=() down=()
+    for conf in /etc/portage/binrepos.conf /etc/portage/binrepos.conf/*.conf; do
+        [ -f "$conf" ] || continue
+        while read -r uri; do
+            case $uri in http://*|https://*) ;; *) continue ;; esac
+            if curl -fsS -m 4 -o /dev/null "${uri%/}/Packages" 2>/dev/null; then up+=("$uri"); else down+=("$uri"); fi
+        done < <(sed -n 's/^[[:space:]]*sync-uri[[:space:]]*=[[:space:]]*//p' "$conf")
+    done
+    [ "${#down[@]}" -gt 0 ] && echo "e: binhost not answering: ${down[*]}" >&2
+    if [ "${#up[@]}" -gt 0 ]; then
+        GETBIN=(--getbinpkg)
+        echo "e: binhost answering: ${up[*]} -> --getbinpkg" >&2
+    elif [ "${#down[@]}" -gt 0 ]; then
+        echo "e: no binhost answers: local pool only (E_GETBINPKG=y to force)" >&2
+    fi
+    return 0
+}
+
+# pool_age: say how old the local pool's index is (a stale pool = source builds + resolver noise)
+pool_age() {
+    local idx=${E_PKGDIR:-$(portageq envvar PKGDIR 2>/dev/null)}/Packages
+    [ -f "$idx" ] || return 0
+    echo "e: local pool index $(date -r "$idx" +%F) ($idx)" >&2
+}
+
 # the environment assignments in front of emerge: the pool (b, x) and the rescue FEATURES (x)
 emerge_env() {
     ENVV=()
@@ -167,7 +220,11 @@ emerge_env() {
         [ -d "$E_PKGDIR" ] || { echo "e: binary pool '$E_PKGDIR' is not a directory (E_PKGDIR, $E_CONF)" >&2; exit 1; }
         ENVV+=("PKGDIR=$E_PKGDIR")
     fi
-    [ "${#REINSTALL[@]}" -gt 0 ] && ENVV+=("EMERGE_DEFAULT_OPTS=")
+    if [ "$USE_POOL" = 1 ] && [ "$POOL_SAID" = 0 ]; then
+        POOL_SAID=1
+        pool_age
+    fi
+    [ "${#REINSTALL[@]}" -gt 0 ] && ENVV+=("EMERGE_DEFAULT_OPTS=$(reinstall_defaults)")
     [ -n "$RESCUE_FEATURES" ] && ENVV+=("FEATURES=$RESCUE_FEATURES")
     return 0
 }
@@ -183,6 +240,41 @@ print_emerge() {
     printf '%q ' "${ENVV[@]}" emerge "$@"; echo
     [ "$USE_POOL" = 1 ] && [ -z "$E_PKGDIR" ] && echo "e: no E_PKGDIR set ($E_CONF): binaries come from portage's own PKGDIR"
     return 0
+}
+
+# reinstall_defaults: the effective EMERGE_DEFAULT_OPTS (make.conf, profile, environment) without the
+# options that make emerge skip an installed package. Short bundles lose only those letters:
+# -uND -> (gone), -uNj16 -> -j16. A --deep or --selective given its value as the next word drops it too.
+reinstall_defaults() {
+    local opts o out=() skip=0 rest
+    opts=$(portageq envvar EMERGE_DEFAULT_OPTS 2>/dev/null) || opts=${EMERGE_DEFAULT_OPTS-}
+    for o in $opts; do
+        if [ "$skip" = 1 ]; then
+            skip=0
+            case $o in [0-9]*|y|n|True|False) continue ;; esac
+        fi
+        case $o in
+            --update|--newuse|--changed-use|--noreplace) ;;
+            --deep|--selective|--changed-deps|--changed-slot) skip=1 ;;
+            --deep=*|--selective=*|--changed-deps=*|--changed-slot=*) ;;
+            --*) out+=("$o") ;;
+            -*) rest=${o#-}; rest=${rest//[uNDUn]/}; [ -n "$rest" ] && out+=("-$rest") ;;
+            *) out+=("$o") ;;
+        esac
+    done
+    printf '%s' "${out[*]}"
+}
+
+# o with a set that names the whole system would reinstall every package
+reinstall_sets_ok() {
+    local w
+    for w in $LINE; do
+        case $w in
+            @world|@system|@selected|@profile)
+                echo "e: o with $w would reinstall every package; for that use 'e e w' or 'e e s'" >&2
+                exit 1 ;;
+        esac
+    done
 }
 
 no_reinstall_set() {
@@ -205,8 +297,10 @@ while [ "$1" ]; do
             ;;
         b|B)
             USE_POOL=1
-            BINARY=(--usepkg --binpkg-respect-use=y --binpkg-changed-deps=y
-                    --usepkg-exclude "$E_USEPKG_EXCLUDE" --buildpkg-exclude "$E_USEPKG_EXCLUDE" --backtrack=50)
+            binhost_opts
+            BINARY=(--usepkg --binpkg-respect-use=y --binpkg-changed-deps=y --with-bdeps=y
+                    --usepkg-exclude "$E_USEPKG_EXCLUDE" --buildpkg-exclude "$E_USEPKG_EXCLUDE"
+                    --backtrack=50 "${GETBIN[@]}")
             ;;
         x|X)
             # Emergency binpkg install path for broken runtime libraries.
@@ -226,7 +320,7 @@ while [ "$1" ]; do
             RECOMP="-e"
             ;;
         o|O)
-            REINSTALL=(--oneshot --quiet-build=y)
+            REINSTALL=(--oneshot)
             ;;
         n|N)
             NODEPS="--nodeps"
@@ -309,6 +403,7 @@ else
         echo "e: o needs a package name, e.g. e o nvidia-drivers" >&2
         exit 1
     fi
+    [ "${#REINSTALL[@]}" -gt 0 ] && reinstall_sets_ok
     print_emerge $UPDATE $VERBOSE $ASK "${BINARY[@]}" "${REINSTALL[@]}" $KEEP_GOING $TREE $FETCH $NODEPS $LINE
     time run_emerge $UPDATE $VERBOSE $ASK "${BINARY[@]}" "${REINSTALL[@]}" $KEEP_GOING $TREE $FETCH $NODEPS $LINE
 fi
