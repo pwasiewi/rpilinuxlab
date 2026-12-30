@@ -1,7 +1,7 @@
 # nvidiahard's qwen-code, kept out of 'common' on purpose.
 #
 # common/…/image.keywords accepts a bare 'app-misc/qwen-code', which resolves
-# to the 0.19.9 release — that is what amdkde builds and it must stay that way.
+# to the 0.19.9 release.
 # This file makes the -9999 visible as well, so a profile reaching it resolves
 # to the highest visible version instead: ::pwr's fork branch
 # fix/peg-native-stream-retry, whose one commit adds the CHAT_FORMAT_PARSE
@@ -9,8 +9,8 @@
 # sampled output ("does not match the expected peg-native format"). Neither the
 # release nor app-misc/qwen-code-bin has it.
 #
-# It sits in the 'hardened' layer because that is the narrowest existing layer
-# that nvidiahard uses and amdkde does not. Inert in amdkdehard, corehard and
+# It sits in the 'hardened' layer because that is the narrowest layer
+# all hard images share. Inert in amdkdehard, corehard and
 # intelhard: none of them lists qwen-code, and a keyword for an atom no graph
 # reaches changes nothing.
 #

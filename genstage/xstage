@@ -296,7 +296,7 @@ CCACHE_TRACK_DIR="${XDIR}/ccache-amd64"
 
 # live half of the amd64 track — the stage3 does not end on an SD card but in
 # livecd.squashfs plus an isolinux directory, the layout bin/v builds from
-# /etc/liveusb. Own build tree per profile (amd64live, amdkde, …).
+# /etc/liveusb. Own build tree per profile (amd64live, amdkdehard, …).
 LIVE_BLD="${BUILD_ROOT}/${XSTAGE_LIVE_SUBDIR:-amd64live}"
 LIVE_ROOT="${LIVE_BLD}/rootfs"
 LIVE_ISO_DIR="${LIVE_BLD}/iso"
@@ -626,7 +626,7 @@ need_catalyst() { command -v catalyst >/dev/null || die "No catalyst — install
 # a bare 'xstage' call has no profile to contradict.
 need_native_profile() {
     [[ ${XSTAGE_PROF_KIND:-native} != board ]] ||
-        die "'${CMD:-?}' builds the native amd64 live image, but the active profile is ${XSTAGE_PROF_NAME:-?} (an ARM board under qemu). Switch it: XPROFILE=amdkde $0 ${TGT:-amd64} ${CMD:-?}"
+        die "'${CMD:-?}' builds the native amd64 live image, but the active profile is ${XSTAGE_PROF_NAME:-?} (an ARM board under qemu). Switch it: XPROFILE=amdkdehard $0 ${TGT:-amd64} ${CMD:-?}"
 }
 need_board_profile() {
     [[ ${XSTAGE_PROF_KIND:-board} != native ]] ||
@@ -1630,8 +1630,8 @@ cmd_live_conf() {
     # FEATURE is global — it applies to the packages the image BUILDS as well
     # as the ones it downloads — so in a chroot with buildpkg and no signing
     # key it rejects portage's own freshly built binpkg and the merge never
-    # happens (amdkde, zen-sources, 2026-08-07; the reasoning is in
-    # profiles/amdkde.conf next to PROF_LIVE_FEATURES). The verification an
+    # happens (zen-sources, 2026-08-07; the reasoning is in
+    # profiles/amdkdehard.conf next to PROF_LIVE_FEATURES). The verification an
     # image actually wants is per-repository, and that is binrepos.conf's
     # 'verify-signature' — which needs exactly the same keyring.
     if [[ " ${LIVE_FEATURES} " == *getbinpkg* ]]; then
@@ -2081,7 +2081,7 @@ cmd_live_pkgs() {
     # subslot, the ~60 dev-perl modules the stage3 ships pin ':0/5.42=', and the
     # fresh virtual/perl-* the tree offers demand '=dev-lang/perl-5.44*'.
     # Resolving that transition at the same time as several hundred new atoms
-    # made portage give up after 23 backtracks and 220 s (measured, amdkde
+    # made portage give up after 23 backtracks and 220 s (measured
     # 2026-08-05). Alone it takes 30 s and 3 backtracks.
     #
     # This costs no extra build time: '--update --newuse --deep' rebuilds that
@@ -2102,8 +2102,7 @@ cmd_live_pkgs() {
     # stage3's compiler, so without this step pass 2 (the entire payload) would
     # silently build with the old gcc while the tree's sits installed and idle.
     # binutils-config, in contrast, auto-selects on install. No-op when seed
-    # and tree agree on the slot, or when a profile masks the newer one (as
-    # amdkde does: nvcc caps its host compiler at gcc-15).
+    # and tree agree on the slot, or when a profile masks the newer one.
     live_chroot toolchain-select <<-EOF
 	latest=\$(gcc-config -l | awk '/^ *\[/{p=\$2} END{print p}')
 	current=\$(gcc-config -c)
@@ -3582,7 +3581,7 @@ binhost_fw_close() {
 # 'unpack' (the first pass from stage3) starts from a tarball that has no
 # lock, and 'conf' cannot remove it either (its overlay rsync is additive).
 # The toolchain-select step in cmd_live_pkgs already tolerates a masked
-# newer gcc — same mechanism amdkde uses to cap nvcc's host compiler.
+# newer gcc — so a lock file is enough.
 live_lock_file() { echo "${LIVE_ROOT}/etc/portage/package.mask/xp-lock-${1//\//_}"; }
 
 cmd_live_lock() {

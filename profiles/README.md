@@ -59,17 +59,15 @@ portage profile and zen-sources; each child sources its parent and overrides del
 
 | profile | parent | ISA floor | what it is |
 |---|---|---|---|
-| amdkdehard | amdkde | znver3 | hardened KDE Plasma + audit tools; base of the hard family |
+| amdkdehard | — | znver3 | hardened KDE Plasma + audit tools; base of the hard family |
 | nvidiahard | amdkdehard | znver3 | + NVIDIA driver, CUDA, the ML stack |
 | ryzenhard | amdkdehard | znver3 | + Steam and game launchers, Radeon only |
 | intelhard | amdkdehard | x86-64-v3 | Intel laptops from Skylake Core on |
 | corehard | intelhard | x86-64-v2 | pre-Haswell Intel Core laptops; Plasma held on X11 |
-| amdkde | — | znver3 | not hardened; dormant, kept because amdkdehard sources it |
 | intelgnome | — | stage3 default | GNOME on OpenRC, package tiers instead of a list |
 | host | — | — | the running system: maintenance verbs only, build verbs refused |
 
-amdkdehard sets its own `PROF_LIVE_PKGS`, so a package added to amdkde.conf does
-**not** reach the hard images; add it to amdkdehard.conf.
+A package for every hard image goes into amdkdehard.conf; the children append to its lists.
 
 ## Per-profile build trees
 

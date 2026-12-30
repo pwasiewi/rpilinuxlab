@@ -17,7 +17,7 @@
 # PROF_LIVE_OVERLAY_PKGS if that matters more than having them.
 x11-misc/picom-jonaburg **
 dev-util/tracee **
-# amdkde only (::pwr): same shape, KEYWORDS empty at PV=9999.
+# No image lists it now (::pwr): same shape, KEYWORDS empty at PV=9999.
 app-misc/dezkvm **
 dev-util/opencode-bin **
 # Reached through the overlay set rather than listed: dev-python/tyro-9999
@@ -25,7 +25,7 @@ dev-util/opencode-bin **
 # docstring-parser, which has no KEYWORDS at all, so '~amd64' is not enough.
 dev-python/docstring-parser **
 
-# Testing-only, keyworded ~amd64, listed by amdkde and not by the host's own
+# Testing-only, keyworded ~amd64, listed by an image and not by the host's own
 # package.accept_keywords. Found by keyword-checking every listed atom against
 # the repo rather than by hitting them one failed run at a time.
 dev-util/catalyst
@@ -75,8 +75,8 @@ virtual/perl-*
 perl-core/*
 #   protobuf   <- dev-ruby/google-protobuf <- googleapis-common-protos-types
 #                 <- dev-ruby/grpc
-# (dev-python/pyqtgraph was here for net-wireless/gqrx; both dropped from
-#  amdkde on 2026-08-05 — the ~amd64 pyqtgraph caps numpy <2.5.0.)
+# (dev-python/pyqtgraph was here for net-wireless/gqrx; both dropped
+#  on 2026-08-05 — the ~amd64 pyqtgraph caps numpy <2.5.0.)
 dev-libs/protobuf
 
 # PROF_LIVE_OVERLAY_PKGS dependencies. That step runs AFTER 'pkgs' and has its
@@ -182,7 +182,7 @@ dev-python/mcp-types
 # having for anything beyond that, and the host already runs the ~amd64 one.
 # Deliberately unversioned: pinning =dev-util/perf-7.1 would rot at the next
 # kernel bump, and every profile inherits this file through the 'common'
-# overlay layer, so one line covers amdkde/amdkdehard/nvidiahard/intelhard/
+# overlay layer, so one line covers amdkdehard/nvidiahard/intelhard/
 # corehard.
 dev-util/perf
 
@@ -239,7 +239,7 @@ dev-python/httpx2
 dev-libs/yyjson
 # --- chezmoi (2026-10-07) ---------------------------------------------------
 # app-admin/chezmoi-bin (::pwr, KEYWORDS="-* ~amd64 ~arm64"): dotfile manager,
-# in amdkde's and amdkdehard's overlay lists (all hard x86 children inherit).
+# in amdkdehard's overlay list (all hard x86 children inherit).
 app-admin/chezmoi-bin
 # --- qemu 11 (2026-10-28) ---------------------------------------------------
 # app-emulation/qemu is ~amd64 via host.keywords; qemu-11.1.2-r1 needs

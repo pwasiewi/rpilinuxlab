@@ -7,7 +7,7 @@
 # hardware. sys-kernel/linux-firmware ships unrestricted in the live package
 # lists, so the matching blobs are already on the image.
 #
-# Shared by EVERY native live profile (amdkde, amdkdehard, nvidiahard, ...) —
+# Shared by EVERY native live profile (amdkdehard, nvidiahard, ...) —
 # merged by live_prep_kconfig right after live.fragment, before the
 # systemd/hardened/profile fragments, so a profile fragment can still
 # override any single symbol.

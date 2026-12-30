@@ -154,7 +154,7 @@ net-vpn/cisco-secure-client webkit
 # 44m58s (2.13x). So a clean 2x, the pessimistic end of the original estimate.
 # Four of
 # the five x86 images carry TWO gcc slots (15 for CUDA, 16 for the desktop —
-# see the toolchain-split note in amdkde.conf). It is a ONE-TIME cost per
+# see the toolchain-split note in nvidiahard.conf). It is a ONE-TIME cost per
 # binpkg pool, though: with --usepkg now on, the profiled gcc is built once
 # and reused. Four pools (binpkgs, -amdkdehard shared with nvidiahard,
 # -intelhard, -corehard) means the fleet pays for it once, then not again

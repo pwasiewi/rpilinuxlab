@@ -1,7 +1,5 @@
-# For the desktop-NVIDIA images — amdkde and nvidiahard, the two profiles
-# whose target is the gen2db desktop with the RTX 5070 Ti. NOT amdkdehard
-# (T14, no NVIDIA), which sits between them in the source chain and clears
-# PROF_LIVE_KFRAGS again.
+# For nvidiahard, the profile whose target is the gen2db desktop with the
+# RTX 5070 Ti. NOT its parent amdkdehard (T14, no NVIDIA).
 #
 # Bakes the boot cmdline into the kernel (CONFIG_CMDLINE is the base;
 # efi-boot's stub methods append LUKS/root arguments on top via
